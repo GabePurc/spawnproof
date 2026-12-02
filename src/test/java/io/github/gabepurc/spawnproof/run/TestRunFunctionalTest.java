@@ -115,12 +115,16 @@ class TestRunFunctionalTest {
 		}
 		""";
 
-	/** A game run on its own, without a test run: it writes its results as Spawnproof for Fabric would, and a test fails. */
+	/**
+	 * A game run on its own, without a test run: it writes its results as Spawnproof for Fabric would, and a test fails.
+	 * With fake.quiet it stops before it has written any.
+	 */
 	private static final String ONE_GAME = """
 		import java.nio.file.*;
 
 		public class OneGame {
 			public static void main(String[] args) throws Exception {
+				if (!System.getProperty("fake.quiet", "").isEmpty()) System.exit(1);
 				Path out = Path.of("spawnproof");
 				Files.createDirectories(out.resolve("screenshots/hat"));
 				Files.writeString(out.resolve("screenshots/hat/front.png"), "a picture of a hat");
@@ -160,6 +164,21 @@ class TestRunFunctionalTest {
 			"\tmainClass = 'OneGame'",
 			"\tworkingDir = runFolder",
 			"\tdoFirst { runFolder.mkdirs() }",
+			"}",
+			"// As Loom's run tasks are: the task is only pointed at its run folder as it runs, just before its game starts.",
+			"abstract class LateFolderRun extends JavaExec {",
+			"\t@Internal File lateFolder",
+			"\t@Override void exec() {",
+			"\t\tlateFolder.mkdirs()",
+			"\t\tworkingDir = lateFolder",
+			"\t\tsuper.exec()",
+			"\t}",
+			"}",
+			"tasks.register('runClientGameTestAsLoom', LateFolderRun) {",
+			"\tclasspath = sourceSets.main.runtimeClasspath",
+			"\tmainClass = 'OneGame'",
+			"\tlateFolder = runFolder",
+			"\tsystemProperty 'fake.quiet', findProperty('fakeQuiet') ?: ''",
 			"}",
 			""));
 		Files.writeString(project.resolve("src/main/java/FakeGame.java"), FAKE_GAME);
@@ -285,6 +304,21 @@ class TestRunFunctionalTest {
 		assertEquals("one game", kept.get(0).get("how"));
 		assertEquals(":runClientGameTestAlone", kept.get(0).get("task"));
 		assertTrue(Files.isRegularFile(KeptRuns.folder().resolve(Json.str(kept.get(0), "id")).resolve("screenshots/hat/front.png")));
+	}
+
+	@Test
+	void aGameWhoseRunFolderIsSetAsItRunsHasItsResultsKept() throws IOException {
+		runner(Map.of(), "runClientGameTestAsLoom").buildAndFail();
+		List<Map<String, Object>> kept = KeptRuns.all();
+		assertEquals(1, kept.size(), "found in the run folder, which the task didn't have before it ran: " + kept);
+		assertEquals(":runClientGameTestAsLoom", kept.get(0).get("task"));
+		assertEquals(List.of("hat"), Json.strings(kept.get(0), "notPassed"));
+		assertTrue(Files.isRegularFile(KeptRuns.folder().resolve(Json.str(kept.get(0), "id")).resolve("screenshots/hat/front.png")));
+
+		// A game that stops before it writes any results leaves the last run's where they were.
+		runner(Map.of(), "runClientGameTestAsLoom", "-PfakeQuiet=true").buildAndFail();
+		assertTrue(Files.isRegularFile(project.resolve("run/spawnproof/results.json")), "the earlier run's results are still there");
+		assertEquals(1, KeptRuns.all().size(), "and they aren't taken for this run's");
 	}
 
 	@Test
