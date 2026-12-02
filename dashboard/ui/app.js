@@ -5,6 +5,9 @@
 // request on). Its buttons ask the daemon the same way, for what the spawnproof command can do: run tests again, pause
 // and set the queue, watch repos, stop what's stuck. Text from results is always put in as text, never as HTML: test
 // names and messages come from mods' code.
+//
+// The app outlives its window: with the tray on, closing the window leaves the app in the tray, and the window is made
+// afresh when it's opened again. The app's own settings (the tray, notices, starting at login) are on the Settings page.
 
 const tauri = window.__TAURI__;
 
@@ -25,6 +28,8 @@ const state = {
 	consoles: {},
 	/** The small forms that are open: pr { repo, value } to test a pull request, watch { dir, value } to watch a repo. */
 	forms: {},
+	/** The app's own settings, once asked for: { tray, trayProblem, notices, startAtLogin, loginEntry }, or { error }. */
+	settings: null,
 };
 
 function ask(request) {
@@ -40,7 +45,7 @@ function h(tag, props, ...children) {
 		if (value === null || value === undefined || value === false) continue;
 		if (key === 'class') el.className = value;
 		else if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
-		else if (key === 'open' || key === 'hidden' || key === 'disabled' || key === 'selected') el[key] = Boolean(value);
+		else if (key === 'open' || key === 'hidden' || key === 'disabled' || key === 'selected' || key === 'checked') el[key] = Boolean(value);
 		else if (key === 'value') el.value = value;
 		else if (key === 'style') el.style.cssText = value; // Not as an attribute, which the page's security policy turns away.
 		else el.setAttribute(key, value);
@@ -232,6 +237,7 @@ function show(view) {
 	render();
 	if (view.name === 'project') loadProject(view);
 	if (view.name === 'run') loadRun(view);
+	if (view.name === 'settings') loadSettings();
 }
 
 // The live view is drawn afresh every second. Not while a button is being pressed, though, or the press would land on a
@@ -265,6 +271,7 @@ function render() {
 	if (state.view.name === 'live') replace(view, live());
 	else if (state.view.name === 'project') replace(view, project());
 	else if (state.view.name === 'run') replace(view, run());
+	else if (state.view.name === 'settings') replace(view, settings());
 	restoreConsoleScroll(view);
 	// A form that just opened: its field is ready to type in.
 	const field = view.querySelector('[data-focus]');
@@ -281,6 +288,7 @@ function renderSidebar() {
 	const s = state.status;
 	const liveButton = document.getElementById('nav-live');
 	liveButton.classList.toggle('selected', state.view.name === 'live');
+	document.getElementById('nav-settings').classList.toggle('selected', state.view.name === 'settings');
 	const badge = document.getElementById('live-badge');
 	const busy = s ? s.running.length + s.waiting.length : 0;
 	badge.hidden = busy === 0;
@@ -769,6 +777,70 @@ function openLightbox(src, caption) {
 	document.getElementById('lightbox').hidden = false;
 }
 
+// ---- Settings: the app's own. The queue's (game slots, the hidden display) are on Live, where they're used.
+
+async function loadSettings() {
+	try {
+		state.settings = await tauri.core.invoke('app_settings');
+	} catch (e) {
+		state.settings = { error: String(e) };
+	}
+	if (state.view.name === 'settings') render();
+}
+
+/** Turns one of the app's settings on or off, and says what that means (`done`), or why it couldn't be done. */
+async function setSetting(key, on, done) {
+	// The box that was ticked lets go of the page, so it's drawn again with the setting as it came out (see busy()).
+	if (document.activeElement) document.activeElement.blur();
+	const before = state.settings || {};
+	try {
+		state.settings = await tauri.core.invoke('set_app_setting', { key, on });
+		say(done + (before.startAtLogin && !state.settings.startAtLogin && key !== 'startAtLogin' ? ' It no longer starts when you log in, either.' : ''));
+	} catch (e) {
+		say(String(e), true);
+		await loadSettings();
+	}
+	render();
+}
+
+function settings() {
+	const s = state.settings;
+	const head = [
+		h('div', { class: 'header' }, h('h1', {}, 'Settings')),
+		h('div', { class: 'subtitle' }, 'For this app. The queue\'s own, like how many games run at once, are on Live.'),
+	];
+	if (!s) return [head, h('div', { class: 'empty' }, 'Loading…')];
+	if (s.error) return [head, h('div', { class: 'card notes problem' }, h('p', {}, s.error))];
+	return [
+		head,
+		h('div', { class: 'card list settings' },
+			setting(s.tray, 'Stay in the tray when the window closes',
+				'The icon there shows whether games are running, waiting or paused, and whether anyone is playing. With this off, the app closes with its window.',
+				on => setSetting('tray', on, on ? 'The dashboard stays in the tray when its window closes.' : 'The tray icon is gone: the dashboard closes with its window.'),
+				{ problem: s.trayProblem ? 'The tray icon couldn\'t be shown: ' + s.trayProblem + '.' : null }),
+			setting(s.notices, 'Tell me when tests fail',
+				'A notice on the desktop when a test run ends with failures, or a watched pull request\'s tests fail. Clicking it opens that run\'s results. '
+					+ 'Notices come while the app is running, in the tray or with its window open.',
+				on => setSetting('notices', on, on ? 'You\'ll get a notice when tests fail.' : 'No more notices when tests fail.')),
+			setting(s.startAtLogin, 'Start when I log in',
+				'Starts in the tray, without the window.' + (s.startAtLogin ? ' The file ' + tilde(s.loginEntry) + ' is what starts it.' : '')
+					+ (s.tray ? '' : ' It needs the tray on.'),
+				on => setSetting('startAtLogin', on, on ? 'The dashboard starts in the tray when you log in.' : 'The dashboard no longer starts when you log in.'),
+				{ disabled: !s.tray && !s.startAtLogin })),
+	];
+}
+
+/** One setting: a box to tick, what it's called, and what it does. */
+function setting(on, title, about, change, options) {
+	const o = options || {};
+	return h('label', { class: 'row setting' + (o.disabled ? ' off' : '') },
+		h('input', { type: 'checkbox', checked: on, disabled: o.disabled, onchange: e => change(e.target.checked) }),
+		h('div', { class: 'main' },
+			h('div', { class: 'title' }, title),
+			h('div', { class: 'meta' }, about),
+			o.problem ? h('div', { class: 'meta problem' }, o.problem) : null));
+}
+
 // ---- Keeping up with the daemon.
 
 async function refreshProjects() {
@@ -803,6 +875,7 @@ function onStatus(status) {
 }
 
 document.getElementById('nav-live').addEventListener('click', () => show({ name: 'live' }));
+document.getElementById('nav-settings').addEventListener('click', () => show({ name: 'settings' }));
 document.getElementById('lightbox').addEventListener('click', () => { document.getElementById('lightbox').hidden = true; });
 document.addEventListener('keydown', e => {
 	if (e.key === 'Escape') document.getElementById('lightbox').hidden = true;
@@ -828,6 +901,12 @@ tauri.event.listen('offline', e => {
 	state.offline = e.payload;
 	renderOffline();
 });
+// A notice on the desktop was clicked: the window shows what it was about. One clicked while the window was closed opened
+// this window, which asks what for.
+tauri.event.listen('open', e => show(e.payload));
 ask({ type: 'status' }).then(onStatus, () => {});
 setInterval(refreshProjects, 30_000);
 render();
+tauri.core.invoke('opening').then(view => {
+	if (view) show(view);
+}, () => {});

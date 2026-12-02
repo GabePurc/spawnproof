@@ -1,12 +1,19 @@
 // Spawnproof's dashboard: a window onto the machine's Spawnproof daemon. It shows the projects Spawnproof knows of, the
 // queue as it changes, and past test runs with their checks and screenshots, and it does what the `spawnproof` command
-// can without a terminal: run tests again, pause and set the queue, watch repos, and stop what's stuck.
+// can without a terminal: run tests again, pause and set the queue, watch repos, and stop what's stuck. With its window
+// closed it stays in the system tray, where its icon shows the queue at a glance, and it puts a notice on the desktop
+// when tests fail.
 //
 // The app is a client of the daemon, like the `spawnproof` command: it talks to the same socket, one JSON object per
 // line, and asks only for what the command could. The window (ui/) is plain HTML and JavaScript; this side passes its
 // requests on, follows the daemon's live status, and serves the kept runs' screenshots to it.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod instance;
+mod notices;
+mod settings;
+mod tray;
 
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -17,7 +24,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::http::{Request, Response, StatusCode};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder};
 
 use std::os::unix::net::UnixStream;
 
@@ -56,13 +63,19 @@ fn allowed(request: &Value) -> Result<(), String> {
 /// Where the daemon keeps past runs, from its status: screenshots are served only from in there.
 struct RunsFolder(Mutex<Option<PathBuf>>);
 
-fn env(name: &str) -> Option<String> {
+/// What the window should show once it has opened: the run a notice was about, clicked while the window was closed.
+struct Opening(Mutex<Option<Value>>);
+
+/// Why the tray icon couldn't be shown, if it couldn't, for the Settings page.
+struct TrayProblem(Mutex<Option<String>>);
+
+pub(crate) fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
 /// The daemon's socket, found the way the `spawnproof` command finds it (its Dirs class). `spawnproof dashboard` says
 /// where it is in SPAWNPROOF_SOCKET, which also covers a SPAWNPROOF_HOME of its own.
-fn socket() -> PathBuf {
+pub(crate) fn socket() -> PathBuf {
     if let Some(s) = env("SPAWNPROOF_SOCKET") {
         return PathBuf::from(s);
     }
@@ -78,11 +91,26 @@ fn socket() -> PathBuf {
 }
 
 fn state() -> PathBuf {
+    if let Some(home) = env("SPAWNPROOF_HOME") {
+        return PathBuf::from(home).join("state");
+    }
     let home = PathBuf::from(env("HOME").unwrap_or_else(|| ".".into()));
     if cfg!(target_os = "macos") {
         return home.join("Library").join("Application Support").join("spawnproof");
     }
     env("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("state")).join("spawnproof")
+}
+
+/// Spawnproof's settings folder, as the command finds it (Dirs.config): the dashboard's own settings go beside the daemon's.
+pub(crate) fn config() -> PathBuf {
+    if let Some(home) = env("SPAWNPROOF_HOME") {
+        return PathBuf::from(home).join("config");
+    }
+    if cfg!(target_os = "macos") {
+        return state();
+    }
+    let home = PathBuf::from(env("HOME").unwrap_or_else(|| ".".into()));
+    env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("spawnproof")
 }
 
 /// A connection to the daemon, past its welcome.
@@ -181,6 +209,103 @@ fn is_pull_request(url: &str) -> bool {
     parts.len() == 4 && name(parts[0]) && name(parts[1]) && parts[2] == "pull" && !parts[3].is_empty() && parts[3].chars().all(|c| c.is_ascii_digit())
 }
 
+/// Opens the window, or brings it forward if it's open already. `view` is what it should show: the run a notice was
+/// about. An open window is told with an "open" event; a new one asks what to open as it starts (`opening`).
+pub(crate) fn open_window(app: &AppHandle, view: Option<Value>) {
+    let handle = app.clone();
+    let opened = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+            if let Some(view) = view {
+                let _ = handle.emit("open", view);
+            }
+            return;
+        }
+        *handle.state::<Opening>().0.lock().unwrap() = view;
+        if let Err(e) = make_window(&handle) {
+            eprintln!("spawnproof-dashboard: couldn't open the window: {e}");
+        }
+    });
+    if let Err(e) = opened {
+        eprintln!("spawnproof-dashboard: couldn't open the window: {e}");
+    }
+}
+
+/// The window, as tauri.conf.json describes it. It isn't made at startup on its own: a start for the tray has none, and
+/// with the tray on, closing it lets it go for good (a hidden one would keep its web view running), to be made again.
+fn make_window(app: &AppHandle) -> tauri::Result<()> {
+    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build().map(|_| ())
+}
+
+/// What a window that just opened should show, if it was opened for something.
+#[tauri::command]
+fn opening(app: AppHandle) -> Option<Value> {
+    app.state::<Opening>().0.lock().unwrap().take()
+}
+
+/// The app's own settings, for the Settings page.
+#[tauri::command]
+fn app_settings(app: AppHandle) -> Value {
+    let now = *app.state::<settings::Store>().0.lock().unwrap();
+    json!({
+        "tray": now.tray && tray::showing(&app),
+        "trayProblem": *app.state::<TrayProblem>().0.lock().unwrap(),
+        "notices": now.notices,
+        "startAtLogin": settings::starts_at_login(),
+        "loginEntry": settings::login_entry(),
+    })
+}
+
+/// Changes one of the app's settings, and answers with them all as they are then.
+#[tauri::command]
+fn set_app_setting(app: AppHandle, key: String, on: bool) -> Result<Value, String> {
+    let mut now = *app.state::<settings::Store>().0.lock().unwrap();
+    match key.as_str() {
+        "tray" => {
+            if on {
+                let shown = tray::show(&app);
+                *app.state::<TrayProblem>().0.lock().unwrap() = shown.clone().err();
+                shown?;
+            } else {
+                tray::hide(&app);
+                // Started at login, the app starts in the tray: without one there'd be nothing to see, or to quit.
+                settings::start_at_login(false)?;
+            }
+            now.tray = on;
+        }
+        "notices" => now.notices = on,
+        "startAtLogin" => {
+            if on && !tray::showing(&app) {
+                return Err("Turn the tray on first: started at login, the dashboard starts there, without its window.".into());
+            }
+            settings::start_at_login(on)?;
+        }
+        _ => return Err(format!("the dashboard has no setting '{key}'")),
+    }
+    *app.state::<settings::Store>().0.lock().unwrap() = now;
+    settings::save(&now)?;
+    Ok(app_settings(app))
+}
+
+/// The window closed with the tray on: the app stays. The first time, a notice says so, for a desktop whose tray is out
+/// of sight (or that has none).
+fn stays_in_the_tray(app: &AppHandle) {
+    let mut now = *app.state::<settings::Store>().0.lock().unwrap();
+    if now.told_about_tray || !now.notices {
+        return;
+    }
+    now.told_about_tray = true;
+    *app.state::<settings::Store>().0.lock().unwrap() = now;
+    let _ = settings::save(&now);
+    notices::tell(app, notices::Notice {
+        title: "Spawnproof is still running".into(),
+        body: "It stays in the tray, and tells you when tests fail. Quit it from its tray icon; its Settings page can turn the tray off.".into(),
+        open: json!({ "name": "settings" }),
+    });
+}
+
 /// Follows the daemon's status, a message a second, and hands each to the window as a "status" event. When the daemon
 /// goes away (stopped, or replaced by a newer Spawnproof), the window hears "offline", and the daemon is started again
 /// if none comes back, as a build would start it.
@@ -188,8 +313,9 @@ fn follow(app: AppHandle) {
     thread::spawn(move || {
         let mut started: Option<Instant> = None;
         let mut gone_since: Option<Instant> = None;
+        let mut watching = notices::Watching::default();
         loop {
-            let mut message = match follow_once(&app) {
+            let mut message = match follow_once(&app, &mut watching) {
                 Ok(()) => "Spawnproof stopped".to_string(),
                 Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => "Spawnproof isn't running".to_string(),
                 Err(e) if e.kind() == io::ErrorKind::Unsupported => e.to_string(),
@@ -205,6 +331,7 @@ fn follow(app: AppHandle) {
                     Err(problem) => message.push_str(&format!(", and it couldn't be started: {problem}")),
                 }
             }
+            tray::update(&app, tray::Glance::offline(&message));
             let _ = app.emit("offline", json!({ "message": message }));
             thread::sleep(Duration::from_secs(1));
             if connect(Duration::from_secs(5)).is_ok() {
@@ -214,7 +341,7 @@ fn follow(app: AppHandle) {
     });
 }
 
-fn follow_once(app: &AppHandle) -> io::Result<()> {
+fn follow_once(app: &AppHandle, watching: &mut notices::Watching) -> io::Result<()> {
     // A status comes every second: one that doesn't come in 15 means the daemon is stuck.
     let mut c = connect(Duration::from_secs(15))?;
     c.send(&json!({"type": "follow"}))?;
@@ -224,8 +351,17 @@ fn follow_once(app: &AppHandle) -> io::Result<()> {
             // A Spawnproof from before the dashboard, which doesn't know "follow".
             return Err(io::Error::new(io::ErrorKind::Unsupported, format!("Spawnproof {} is running, which is older than this dashboard", c.version)));
         }
-        if let Some(folder) = status.get("runsFolder").and_then(Value::as_str) {
-            *app.state::<RunsFolder>().0.lock().unwrap() = Some(PathBuf::from(folder));
+        tray::update(app, tray::Glance::of(&status));
+        if let Some(folder) = status.get("runsFolder").and_then(Value::as_str).map(PathBuf::from) {
+            *app.state::<RunsFolder>().0.lock().unwrap() = Some(folder.clone());
+            // Looked at even with notices off, so that turning them on doesn't bring up what failed before.
+            let read = |id: &str| call(&json!({"type": "run", "id": id})).ok().and_then(|reply| reply.get("run").cloned());
+            let failures = watching.look(&status, &folder, notices::run_ids(&folder), &read);
+            if app.state::<settings::Store>().0.lock().unwrap().notices {
+                for notice in failures {
+                    notices::tell(app, notice);
+                }
+            }
         }
         if app.emit("status", &status).is_err() {
             return Ok(());
@@ -307,16 +443,56 @@ fn decode(path: &str) -> String {
 }
 
 fn main() {
+    // A start for the tray alone, as the login entry asks for (see settings): no window until it's asked for.
+    let for_tray = std::env::args().skip(1).any(|arg| arg == "--tray");
+    let listener = match instance::claim(!for_tray) {
+        instance::Claim::Theirs => return,
+        instance::Claim::Mine(listener) => listener,
+    };
+    let saved = settings::load();
     tauri::Builder::default()
         .manage(RunsFolder(Mutex::new(None)))
+        .manage(Opening(Mutex::new(None)))
+        .manage(TrayProblem(Mutex::new(None)))
+        .manage(settings::Store(Mutex::new(saved)))
         .register_uri_scheme_protocol("shot", |ctx, request| serve_shot(ctx.app_handle(), &request))
-        .invoke_handler(tauri::generate_handler![daemon, open_link])
-        .setup(|app| {
-            follow(app.handle().clone());
+        .invoke_handler(tauri::generate_handler![daemon, open_link, opening, app_settings, set_app_setting])
+        .setup(move |app| {
+            let app = app.handle().clone();
+            if saved.tray {
+                if let Err(problem) = tray::show(&app) {
+                    eprintln!("spawnproof-dashboard: {problem}");
+                    *app.state::<TrayProblem>().0.lock().unwrap() = Some(problem);
+                }
+            }
+            if for_tray && !tray::showing(&app) {
+                // Started for a tray that's off, or can't be shown: there's nothing to do, and no way to be quit.
+                instance::release();
+                std::process::exit(0);
+            }
+            if !for_tray {
+                make_window(&app)?;
+            }
+            if let Some(listener) = listener {
+                instance::listen(listener, app.clone());
+            }
+            follow(app);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the dashboard couldn't start");
+        .build(tauri::generate_context!())
+        .expect("the dashboard couldn't start")
+        .run(|app, event| match event {
+            // The last window closed. With the tray on the app stays, in the tray; without it, it's done.
+            RunEvent::ExitRequested { code: None, api, .. } if tray::showing(app) => {
+                api.prevent_exit();
+                stays_in_the_tray(app);
+            }
+            RunEvent::Exit => instance::release(),
+            // macOS: its Dock icon was clicked with the window closed.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { has_visible_windows: false, .. } => open_window(app, None),
+            _ => {}
+        });
 }
 
 #[cfg(test)]

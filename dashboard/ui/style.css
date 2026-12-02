@@ -173,6 +173,10 @@ nav {
 	font-size: 13px;
 }
 
+.nav-foot {
+	padding: 6px 10px;
+}
+
 #daemon-info {
 	padding: 12px 18px;
 	border-top: 1px solid var(--line);
@@ -692,6 +696,40 @@ input.short {
 
 .form .actions {
 	justify-content: flex-start;
+}
+
+/* The app's settings: a box to tick, with what it does beside it. */
+.settings {
+	margin-top: 16px;
+}
+
+.setting {
+	align-items: flex-start;
+	cursor: pointer;
+}
+
+.setting input {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 3px 0 0;
+	accent-color: var(--accent);
+}
+
+.setting .meta {
+	margin-top: 2px;
+}
+
+.setting .problem {
+	color: var(--error);
+}
+
+.setting.off {
+	cursor: default;
+}
+
+.setting.off .title {
+	color: var(--muted);
 }
 
 /* A rerun's row: the buttons stay at the top when its console is open. */
