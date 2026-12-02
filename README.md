@@ -55,6 +55,8 @@ Gradle build you run. Delete `~/.gradle/init.d/spawnproof.gradle` to stop. To up
 jar: it's copied under a name made from its contents, so running Gradle daemons load the new one, and the background
 service replaces itself once its games are done.
 
+From 0.5.0 on, adding `--dashboard` fetches [the dashboard app](#getting-the-app) for your machine too.
+
 Or a build can apply it itself, from the Gradle Plugin Portal, in `settings.gradle` (covers every project):
 
 ```groovy
@@ -261,9 +263,35 @@ tests are written with [Spawnproof for Fabric](fabric/README.md). Only the last 
 kept (`spawnproof config keepRuns 50` keeps more). Nothing is kept on CI.
 
 The app talks to the daemon over its socket, like the `spawnproof` command, and starts it if it isn't running. While the
-app is running, open or in the tray, the daemon stays up. It's made with [Tauri](https://tauri.app/), works on Linux and macOS, and until releases
-carry it, it's built from a clone of Spawnproof, with [Rust](https://www.rust-lang.org/tools/install) and, on Linux, the web
-view's libraries:
+app is running, open or in the tray, the daemon stays up. It's made with [Tauri](https://tauri.app/), and works on Linux
+and macOS.
+
+### Getting the app
+
+Releases from 0.5.0 on carry it, beside the jar. The command fetches the one for your machine, from its own version's
+release:
+
+```bash
+spawnproof install --dashboard
+```
+
+- On Linux (x86-64) that's an AppImage: one file with what the app needs inside it. It goes in `~/.local/bin` as
+  `spawnproof-dashboard`. (If it says it can't be mounted, the machine has no FUSE: install `fuse3`, or use the `.deb`.)
+- On macOS it's the app itself, for Apple's chips and Intel's alike, and goes in `~/Applications`.
+
+A later `install` with a newer jar brings the app up to date along with the command, so it stays the version of the
+daemon it talks to.
+
+A release's files can be downloaded by hand instead: the `.AppImage`; a `.deb`, which brings the libraries it needs and
+puts Spawnproof in the applications menu (`sudo apt install ./spawnproof-dashboard-0.5.0-linux-amd64.deb`); and a `.dmg`
+for macOS. The macOS app isn't signed with an Apple developer ID, so a Mac won't open one that a browser downloaded until
+you allow it (System Settings, Privacy & Security, Open Anyway). One that `spawnproof install --dashboard` fetched isn't
+asked about.
+
+`spawnproof dashboard` looks for the app on the `PATH`, in `~/.local/bin` and, on macOS, in the Applications folders, or
+wherever `SPAWNPROOF_DASHBOARD` points.
+
+To build it from a clone, with [Rust](https://www.rust-lang.org/tools/install) and, on Linux, the web view's libraries:
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev   # Linux only
@@ -271,8 +299,6 @@ cd dashboard
 cargo build --release
 cp target/release/spawnproof-dashboard ~/.local/bin/
 ```
-
-`spawnproof dashboard` looks for it on the `PATH` and in `~/.local/bin`, or wherever `SPAWNPROOF_DASHBOARD` points.
 
 ## The spawnproof command
 
@@ -287,6 +313,7 @@ spawnproof test              in a mod's folder: run its tests across games, with
 spawnproof watch | unwatch   in a mod's folder: test its pull requests' new commits here, and tell GitHub / stop
 spawnproof pr <number>       in a mod's folder: test a pull request now
 spawnproof install --service start the daemon when you log in (Linux, systemd), for watched repos
+spawnproof install --dashboard  fetch the dashboard app for this machine, from this version's release
 spawnproof dashboard         open the dashboard app: projects, live games, past results with screenshots
 spawnproof start             start the daemon if it isn't running (the first game starts it anyway)
 spawnproof stop              stop the daemon (the next game starts it again)
