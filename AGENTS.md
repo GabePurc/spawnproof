@@ -55,7 +55,9 @@ The README says what each does for its users. `fabric/README.md` covers the test
 - The dashboard app's files are named for `spawnproof install --dashboard` to find (`DashboardApp` in the command): a
   name changed in one place has to change in the other. The macOS app is signed ad hoc, with no Apple developer account
   behind it.
-- After a release, the next change's PR moves `version` on to the next snapshot.
+- After a release, the next change's PR moves `version` on to the next snapshot, and `version` in `dashboard/Cargo.toml` with
+  it (without `-SNAPSHOT`; then `cargo build` there, so `Cargo.lock` follows). The dashboard's tests fail while the two
+  disagree.
 - The workflow's secrets:
   - `CENTRAL_USERNAME` and `CENTRAL_PASSWORD`, a Central Portal user token;
   - `SIGNING_KEY`, an armored private key whose public half is on keyserver.ubuntu.com, and `SIGNING_PASSWORD`;

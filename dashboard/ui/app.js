@@ -28,7 +28,7 @@ const state = {
 	consoles: {},
 	/** The small forms that are open: pr { repo, value } to test a pull request, watch { dir, value } to watch a repo. */
 	forms: {},
-	/** The app's own settings, once asked for: { tray, trayProblem, notices, startAtLogin, loginEntry }, or { error }. */
+	/** The app's own settings, once asked for: { tray, trayProblem, notices, startAtLogin, loginEntry, version }, or { error }. */
 	settings: null,
 };
 
@@ -827,7 +827,15 @@ function settings() {
 					+ (s.tray ? '' : ' It needs the tray on.'),
 				on => setSetting('startAtLogin', on, on ? 'The dashboard starts in the tray when you log in.' : 'The dashboard no longer starts when you log in.'),
 				{ disabled: !s.tray && !s.startAtLogin })),
+		h('div', { class: 'muted about' }, aboutApp(s.version)),
 	];
+}
+
+/** Which version the app is and, when it's another, which the Spawnproof it talks to is: they're released together. */
+function aboutApp(version) {
+	const daemon = state.status ? state.status.version : null;
+	const same = !daemon || daemon.replace(/-SNAPSHOT$/, '') === version;
+	return 'This is the dashboard of Spawnproof ' + version + '.' + (same ? '' : ' The Spawnproof it\'s talking to is ' + daemon + '.');
 }
 
 /** One setting: a box to tick, what it's called, and what it does. */

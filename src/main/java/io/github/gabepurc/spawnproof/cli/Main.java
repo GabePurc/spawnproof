@@ -392,20 +392,73 @@ public final class Main {
 			return 1;
 		}
 		Client.callCurrent(Map.of("type", "status"), message -> out.println("spawnproof: " + message));
+		return open(app, Dirs.state().resolve("dashboard.log"), out);
+	}
+
+	/** How long the app is watched after it's started: one that can't run stops well within this. */
+	private static final long STARTS_WITHIN_MILLIS = 1500;
+
+	/**
+	 * Starts the app, with what it prints going to {@code log}, and says how that went. An app that stops at once with an
+	 * error didn't start: an AppImage on a machine that can't mount it, say, or a build missing a library. What it said is
+	 * shown here, since nobody would look for it in the log. One that stops at once without an error found a dashboard
+	 * already running and had it open its window, so that's the dashboard opened too.
+	 */
+	static int open(Path app, Path log, PrintStream out) throws IOException {
 		List<String> command = new ArrayList<>();
-		// Its own session, as the daemon has: closing this terminal mustn't close the window.
-		if (!Dirs.isWindows() && Files.isExecutable(Path.of("/usr/bin/setsid"))) command.add("/usr/bin/setsid");
+		// Its own session, as the daemon has: closing this terminal mustn't close the window. --wait is for when setsid has to
+		// start the app as a child of its own: it then ends as the app does, so this still hears how that went.
+		if (!Dirs.isWindows() && Files.isExecutable(Path.of("/usr/bin/setsid"))) command.addAll(List.of("/usr/bin/setsid", "--wait"));
 		command.add(app.toString());
 		ProcessBuilder pb = new ProcessBuilder(command);
 		pb.environment().put("SPAWNPROOF_SOCKET", Dirs.socket().toString());
 		// For starting the daemon again if it stops while the app is open: this command, from this jar.
 		pb.environment().put("SPAWNPROOF_START", String.join("\n", startCommand()));
+		Files.createDirectories(log.getParent());
+		long logged = Files.exists(log) ? Files.size(log) : 0;
 		pb.redirectErrorStream(true);
-		pb.redirectOutput(ProcessBuilder.Redirect.appendTo(Dirs.state().resolve("dashboard.log").toFile()));
+		pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
 		pb.redirectInput(ProcessBuilder.Redirect.PIPE);
-		pb.start().getOutputStream().close();
-		out.println("Opened the dashboard.");
-		return 0;
+		Process started = pb.start();
+		started.getOutputStream().close();
+		boolean stopped;
+		try {
+			stopped = started.waitFor(STARTS_WITHIN_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			stopped = false;
+		}
+		if (!stopped || started.exitValue() == 0) {
+			out.println("Opened the dashboard.");
+			return 0;
+		}
+		out.println("The dashboard app didn't start: " + app + " stopped at once (exit code " + started.exitValue() + ").");
+		List<String> said = saidSince(log, logged);
+		if (!said.isEmpty()) {
+			out.println("It said:");
+			for (String line : said) out.println("  " + line);
+			out.println("(All of it is in " + log + ".)");
+		}
+		if (said.stream().anyMatch(line -> line.contains("FUSE") || line.contains("fusermount"))) {
+			out.println("An AppImage needs FUSE to run. Install it (on Ubuntu: sudo apt install fuse3), or use the release's .deb instead:\n  "
+				+ DashboardApp.releasePage(Version.VERSION));
+		}
+		return 1;
+	}
+
+	/** The last few lines the app added to its log, from where the log ended before it started. */
+	private static List<String> saidSince(Path log, long from) {
+		try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(log.toFile(), "r")) {
+			long length = file.length();
+			long start = Math.max(Math.min(from, length), length - 20_000);
+			file.seek(start);
+			byte[] bytes = new byte[(int) (length - start)];
+			file.readFully(bytes);
+			List<String> lines = new String(bytes, StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+			return lines.subList(Math.max(0, lines.size() - 8), lines.size());
+		} catch (IOException e) {
+			return List.of();
+		}
 	}
 
 	/** `spawnproof start` from this jar, with this java: the app runs it, one argument a line, to start the daemon. */

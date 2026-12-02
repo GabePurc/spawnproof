@@ -63,9 +63,9 @@ final class DashboardApp {
 		return version.matches("\\d+\\.\\d+\\.\\d+");
 	}
 
-	/** A release's page, where its files can be downloaded by hand. */
+	/** A release's page, where its files can be downloaded by hand; for a version that wasn't released, the list of those that were. */
 	static String releasePage(String version) {
-		return RELEASES + "/tag/v" + version;
+		return released(version) ? RELEASES + "/tag/v" + version : RELEASES;
 	}
 
 	/** Where releases are fetched from. The tests point {@code spawnproof.releases} at a server of their own. */
