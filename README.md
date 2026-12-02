@@ -38,7 +38,8 @@ faster than normal on a clock that counts drawn frames.
   not on GitHub's machines, and puts the result on the pull request as a check you can require before merging.
 - **A dashboard.** `spawnproof dashboard` opens a desktop app that shows what's running and waiting, and each mod's past
   test runs with their checks, errors and screenshots. Its buttons run tests again, set the queue, watch repos and stop
-  what's stuck.
+  what's stuck. With its window closed it stays in the system tray, where its icon shows the queue at a glance, and it
+  tells you when tests fail.
 
 ## Setup
 
@@ -237,13 +238,30 @@ What its buttons do:
 A pull request's run isn't run again from its page, since it was made in Spawnproof's own clone of the repo: Test now,
 beside the pull request, tests it again.
 
+Closing the window leaves the app running in the system tray (the menu bar, on macOS):
+
+- **Its icon** shows the queue at a glance: a green dot while games run, an amber one while they only wait, pause bars
+  while the queue is paused, a blue triangle while someone is playing, and the whole icon greyed while Spawnproof can't
+  be reached. Its menu says the same in words ("2 games running, 1 waiting"), opens the dashboard, and quits it.
+- **A notice on the desktop** comes when a test run ends with failures, or a watched pull request's tests fail. Clicking
+  it opens that run's results.
+- **Start when I log in**, on the app's Settings page, starts it in the tray, without its window.
+
+The Settings page turns each of these off. With the tray off, the app closes with its window, and tells you nothing
+while it's closed. `spawnproof dashboard` while the app is in the tray opens its window: each daemon has one dashboard.
+
+On Linux the tray is the one most desktops have (AppIndicator, which KDE, Ubuntu, Cinnamon and Xfce show as they come;
+GNOME elsewhere needs its AppIndicator extension), and the app needs `libayatana-appindicator3` to use it
+(`sudo apt install libayatana-appindicator3-1`). Without it the dashboard still opens, and its Settings page says what's
+missing.
+
 Past runs are kept in Spawnproof's state folder (`runs/`), since Loom clears the run folder before every run: a test run
 (`spawnproof test`, `-Pspawnproof.games`) and a game task run on its own both keep their results when they end, if their
 tests are written with [Spawnproof for Fabric](fabric/README.md). Only the last 20 runs of each task in each checkout are
 kept (`spawnproof config keepRuns 50` keeps more). Nothing is kept on CI.
 
 The app talks to the daemon over its socket, like the `spawnproof` command, and starts it if it isn't running. While the
-app is open, the daemon stays up. It's made with [Tauri](https://tauri.app/), works on Linux and macOS, and until releases
+app is running, open or in the tray, the daemon stays up. It's made with [Tauri](https://tauri.app/), works on Linux and macOS, and until releases
 carry it, it's built from a clone of Spawnproof, with [Rust](https://www.rust-lang.org/tools/install) and, on Linux, the web
 view's libraries:
 

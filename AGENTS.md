@@ -6,7 +6,8 @@ Test infrastructure for Minecraft mods, growing into a test framework (roadmap: 
   `src/`, with the daemon's testing of watched repos' pull requests in its `watch` package;
 - Spawnproof for Fabric, the test API and runner a mod's client game tests are written with, in `fabric/`.
 - the dashboard app, in `dashboard/`: a Tauri app (Rust, with a plain HTML and JavaScript window in `ui/`) that's a client
-  of the daemon's socket, like the command.
+  of the daemon's socket, like the command. It stays in the system tray when its window closes, and puts a notice on the
+  desktop when tests fail.
 
 The README says what each does for its users. `fabric/README.md` covers the test API.
 
@@ -35,7 +36,8 @@ The README says what each does for its users. `fabric/README.md` covers the test
   runs this build until another build replaces it.
 - `cargo build` in `dashboard/` builds the dashboard app, apart from Gradle; `cargo test` and `cargo clippy` check it, as CI
   does. On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `libxdo-dev`. Its window can be looked
-  at in a browser by standing in for `window.__TAURI__` with sample data.
+  at in a browser by standing in for `window.__TAURI__` with sample data. Its tray icon needs `libayatana-appindicator3-1`
+  when it runs, not to build. CI also builds it on macOS, which is the only place its macOS-only lines get compiled.
 - `./gradlew :fabric:publishToMavenLocal` puts Spawnproof for Fabric in Maven Local, for trying it in a mod's build.
 - The Fabric half needs JDK 25 (Minecraft 26.x); the plugin is compiled for Java 17, so it loads in any mod's Gradle.
 
