@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * Holds this build's game slots. A slot is let go when its task finishes, passes or fails; whatever is left goes when the
@@ -30,8 +31,11 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 	private final Map<String, Client.Lease> leases = new ConcurrentHashMap<>();
 	private final Map<String, Keep> toKeep = new ConcurrentHashMap<>();
 
-	/** A test game's results folder, and whose they are, to keep once its task is done if the game wrote any. */
-	private record Keep(Path results, Map<String, Object> who, long startedAt) {}
+	/**
+	 * A test game's results, to keep once its task is done if the game wrote any: where they are, which is only asked once
+	 * the game has run, and whose they are.
+	 */
+	private record Keep(Supplier<Path> results, Map<String, Object> who, long startedAt) {}
 	private final TimeLimit timeLimit = new TimeLimit();
 	private volatile boolean warnedUnavailable;
 	private volatile boolean warnedNoDisplay;
@@ -73,8 +77,11 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 		}
 	}
 
-	/** Keeps the results the game writes in {@code results} for the dashboard, once its task is done (KeptRuns). */
-	void keepResultsOf(String path, Path results, Map<String, Object> who) {
+	/**
+	 * Keeps the results the task's game writes for the dashboard, once the task is done (KeptRuns). {@code results} says
+	 * which folder they're in, and isn't asked until then: a task may only learn its run folder as it runs, as Loom's do.
+	 */
+	void keepResultsOf(String path, Supplier<Path> results, Map<String, Object> who) {
 		toKeep.put(path, new Keep(results, who, System.currentTimeMillis()));
 	}
 
@@ -96,13 +103,19 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 
 	/** Passed or failed, the task's game may have written results; ones left from an earlier run aren't this run's. */
 	private static void keep(Keep keep) {
+		Path results;
 		try {
-			Path json = keep.results().resolve("results.json");
+			results = keep.results().get();
+			Path json = results.resolve("results.json");
 			if (!Files.isRegularFile(json) || Files.getLastModifiedTime(json).toMillis() < keep.startedAt()) return;
 		} catch (IOException e) {
 			return;
+		} catch (RuntimeException e) {
+			// The task couldn't say where its game ran. That's no reason to fail a build, but it's worth a line.
+			System.out.println("[spawnproof] couldn't keep the results of " + keep.who().get("task") + " for the dashboard: " + e);
+			return;
 		}
-		KeptRuns.keep(keep.results(), keep.who(), DaemonConfig.load(Dirs.configFile()).keepRuns());
+		KeptRuns.keep(results, keep.who(), DaemonConfig.load(Dirs.configFile()).keepRuns());
 	}
 
 	@Override

@@ -57,6 +57,7 @@ final class AcquireAction implements Action<Task> {
 		boolean hide = hidden.get() && Rules.TEST.equals(role);
 		if (Rules.TEST.equals(role) && task instanceof JavaExec exec) {
 			// A test game's results, if its tests are written with Spawnproof, are kept for the dashboard once the task is done.
+			// Where they are is asked then, not now: Loom only points a run task at its run folder as the task runs.
 			Map<String, Object> who = new LinkedHashMap<>();
 			who.put("project", project);
 			who.put("task", task.getPath());
@@ -64,7 +65,7 @@ final class AcquireAction implements Action<Task> {
 			who.put("branch", Git.branch(Path.of(dir)));
 			who.put("label", System.getenv("SPAWNPROOF_LABEL"));
 			who.put("how", "one game");
-			service.get().keepResultsOf(task.getPath(), TestRun.resultsFolder(exec.getAllJvmArgs(), exec.getWorkingDir().toPath()), who);
+			service.get().keepResultsOf(task.getPath(), () -> TestRun.resultsFolder(exec.getAllJvmArgs(), exec.getWorkingDir().toPath()), who);
 		}
 		if (System.getenv("SPAWNPROOF_LEASE") != null) {
 			// Inside `spawnproof run`, which already holds a slot (and the display) for the whole command.
