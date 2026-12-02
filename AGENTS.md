@@ -29,7 +29,10 @@ The README says what each does for its users. `fabric/README.md` covers the test
 - `./gradlew build` builds both halves and runs the unit tests and the plugin's functional tests. The functional tests
   start real daemons and Gradle builds in temporary folders (`SPAWNPROOF_HOME`), apart from the machine's own queue.
 - `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game.
-  `-Pspawnproof.tests=selftest-failing,plain-fabric` runs the tests that fail, throw and leave a world open on purpose.
+  `-Pspawnproof.tests=selftest-failing,plain-fabric` runs the tests that fail, throw and leave a world open on purpose,
+  and `-Pspawnproof.tests=selftest-hanging` one that freezes the game on purpose: with `hangSeconds=20` in a trial
+  home's `config/config.properties`, the hang watch stops it in half a minute and keeps what it was doing in
+  `state/hangs/`.
   Results land in `fabric/build/run/clientGameTest/spawnproof/`.
 - `java -jar ../build/libs/spawnproof-0.5.0-SNAPSHOT.jar test --games 2`, in `fabric/` after `./gradlew build`, runs that
   self-test as a test run across two games with this checkout's plugin. It queues on the machine's daemon, which then

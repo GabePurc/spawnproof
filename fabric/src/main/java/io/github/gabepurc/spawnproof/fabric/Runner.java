@@ -32,9 +32,17 @@ public final class Runner implements FabricClientGameTest {
 	}
 
 	/** The stall watch is about to stop the game: what was running gets the blame, then the results are written. */
-	static void stalled(long ms) {
+	static void stalled(long ms, java.nio.file.Path threads) {
 		Results r = results;
-		if (r != null) r.finish("the game drew no frame for " + ms / 1000 + " s, so it was stopped (its threads are in the log)");
+		if (r != null) r.finish("the game drew no frame for " + ms / 1000 + " s, so it was stopped (what its threads were doing is in "
+			+ (threads != null ? threads : "the game's log") + ")");
+	}
+
+	/** The game didn't close once its tests were over, and is being closed: the results say so, since the console may not. */
+	static void leftOpen(long ms, java.nio.file.Path threads) {
+		Results r = results;
+		if (r != null) r.note("The game was still open " + ms / 1000 + " s after its tests ended, so it was closed. What it was waiting on is in "
+			+ (threads != null ? threads.getFileName() + ", beside these results" : "the game's log") + ".");
 	}
 
 	@Override
@@ -82,6 +90,7 @@ public final class Runner implements FabricClientGameTest {
 		}
 		r.finish(null);
 		summarize(r);
+		Clock.expectTheGameToClose(r.status().equals("failed"));
 		if (r.status().equals("failed")) throw new AssertionError("Spawnproof: " + r.summaryLine() + " See " + r.dir().resolve("report.txt"));
 	}
 
@@ -115,6 +124,8 @@ public final class Runner implements FabricClientGameTest {
 		}
 		r.finish(null);
 		dispatch.close();
+		// (The run has this game's results, and decides for itself whether the build fails.)
+		Clock.expectTheGameToClose(false);
 	}
 
 	/** Runs one test and cleans up after it. Returns null if the next test can start, or why not. */

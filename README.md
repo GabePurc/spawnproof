@@ -28,6 +28,9 @@ faster than normal on a clock that counts drawn frames.
 - **Games that need the machine to themselves** (performance runs, recordings) can ask to run alone.
 - **Timeouts count from when the game starts.** A test game task's own Gradle `timeout` is taken over and counted from
   the moment its game starts, so waiting in line never uses it up.
+- **A hung game is noticed, explained and stopped.** A test game that uses no processor time and writes nothing for two
+  minutes has stopped making progress. Its threads are written down and its log kept before it's stopped, so the build
+  fails in minutes, not hours, and says why. A slow test that keeps working is left alone, however long it takes.
 - **Nothing breaks without it.** On CI, or if the daemon can't be reached, games run directly as they always did.
 - **Crash-proof slots.** A game holds its slot by holding a connection to the daemon. If its build dies, the slot frees
   itself.
@@ -307,7 +310,7 @@ spawnproof status            what's running, waiting and playing, with time left
 spawnproof pause | resume    hold new games (running ones finish) / let them start again
 spawnproof slots 3           how many test games run at once
 spawnproof display xvfb      which hidden display to use
-spawnproof config            every setting (slots, display, resolution, holdWhilePlaying, idleMinutes, ...)
+spawnproof config            every setting (slots, display, resolution, holdWhilePlaying, hangSeconds, ...)
 spawnproof run -- <command>  run any command as a queued game: it waits its turn and gets the hidden display
 spawnproof test              in a mod's folder: run its tests across games, with one set of results
 spawnproof watch | unwatch   in a mod's folder: test its pull requests' new commits here, and tell GitHub / stop
@@ -357,6 +360,20 @@ A daemon of another version is replaced once it has nothing running.
 
 Settings live in `~/.config/spawnproof/config.properties`; logs and history (one JSON line per game) in
 `~/.local/state/spawnproof/`.
+
+A test game is watched for signs of life from when it starts until its task is done: by its build, which finds the game's
+processes by a mark it put on their command line, or by the test run that started it. Processor time counts as life, and
+so does anything written to the console or the game's log; a game with neither for `hangSeconds` (120) is taken for hung.
+That's a game frozen as it opens its window, or deadlocked with nothing left running, whatever its tests are written with.
+Before it's stopped, each of its JVMs is asked what its threads are doing (with the JDK's `jcmd`), and that is kept with
+the game's log and the end of its console in `~/.local/state/spawnproof/hangs/`, a folder for each hang, the last 20 of
+them. The build's console says where, `spawnproof status` shows it beside the game, and in a test run the test is marked
+with it while another game carries on with the rest. A game with a debugger attached is never judged, since one stopped at
+a breakpoint looks the same. `spawnproof config hangSeconds 300` waits longer, and `0` turns the watch off.
+
+A game that's busy and stuck looks alive from outside. Tests written with [Spawnproof for Fabric](fabric/README.md) are
+watched from inside too: a game that's still open a minute after its tests ended, or on the frame clock draws no frame
+for two minutes, writes down its threads and stops.
 
 A watched repo (`spawnproof watch`, kept in `~/.config/spawnproof/watching.json`) is looked at every `watchSeconds` (60).
 The daemon asks GitHub for its open pull requests with the last answer's ETag, so an answer that hasn't changed costs

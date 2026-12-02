@@ -179,10 +179,13 @@ server keeps step with the client and stops waiting between ticks, as in `/tick 
 The game reads its clock through `Util.getNanos()`. A mod's own code that times itself on `System.nanoTime()` would run at
 real speed while the game around it runs faster. Use `GameClock.nanos()` there, or redirect the call in a test mixin.
 `-Dspawnproof.clock=real` runs at normal speed, to tell a problem with the clock from a real one. A game that draws no
-frame for 2 minutes logs its threads and stops, failing the run.
+frame for 2 minutes writes down what its threads are doing and stops, failing the run. So does one that's still open a
+minute after its tests ended, with the result it already has. Either way the threads are in `threads.txt` in the results
+folder, kept with the run, as well as on the console.
 
 ## Building
 
 `./gradlew :fabric:build` builds it. `./gradlew :fabric:runClientGameTest` runs Spawnproof's own tests of the runner in a
 real game (`src/gametest`). `-Pspawnproof.tests=selftest-failing,plain-fabric` runs the ones that fail, throw and leave a
-world open on purpose, to see how each is reported.
+world open on purpose, to see how each is reported. `-Pspawnproof.tests=selftest-hanging` runs one that freezes the game
+on purpose, to see a hung game noticed and stopped.

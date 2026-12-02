@@ -96,7 +96,8 @@ public final class History {
 		List<Long> durations = new ArrayList<>();
 		for (Iterator<Map<String, Object>> it = recent.descendingIterator(); it.hasNext() && durations.size() < 7; ) {
 			Map<String, Object> e = it.next();
-			if ("play".equals(e.get("role"))) continue;
+			// (Nor a game that hung: the time until it was stopped isn't how long the task takes.)
+			if ("play".equals(e.get("role")) || e.get("hung") != null) continue;
 			if (project.equals(e.get("project")) && task.equals(e.get("task"))) durations.add(Json.num(e, "durationMs", 0));
 		}
 		if (durations.isEmpty()) return -1;

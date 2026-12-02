@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +53,8 @@ final class Game implements Runnable {
 	private boolean disconnected;
 	private volatile Process process;
 	private final Deque<String> lastLines = new ArrayDeque<>();
+	/** How many lines it has printed: writing is a sign of life (HangWatch). */
+	private volatile long written;
 
 	Game(TestRun run, int number, Path dir) {
 		this.run = run;
@@ -68,6 +71,7 @@ final class Game implements Runnable {
 	@Override
 	public void run() {
 		Client.Lease lease = null;
+		HangWatch watch = null;
 		try {
 			lease = run.queued() ? acquire() : null;
 			if (!run.starting(this)) return;
@@ -101,6 +105,17 @@ final class Game implements Runnable {
 			pump.setDaemon(true);
 			pump.start();
 			run.say("game " + number + " started, in " + run.relative(dir));
+			watch = HangWatch.start("game " + number, new HangWatch.Game() {
+				@Override
+				public List<ProcessHandle> processes() {
+					return p.isAlive() ? List.of(p.toHandle()) : List.of();
+				}
+
+				@Override
+				public long written() {
+					return written;
+				}
+			}, run.hangMillis(), hang -> hung(p, hang));
 			long limit = run.timeLimitMs();
 			if (limit > 0 && !p.waitFor(limit, TimeUnit.MILLISECONDS)) {
 				String why = "ran past the task's timeout of " + MergedResults.duration(limit) + " (counted from when it started), so it was stopped";
@@ -124,10 +139,27 @@ final class Game implements Runnable {
 			}
 			run.say("game " + number + " couldn't start: " + e.getMessage());
 		} finally {
+			if (watch != null) watch.close();
 			if (lease != null) lease.close();
 			Thread.interrupted();
 			run.ended(this);
 		}
+	}
+
+	/**
+	 * The game shows no sign of life (HangWatch). What it's doing is kept first, since stopping it loses that; then it's
+	 * stopped like a game stopped from the queue: the test it was running is noted as lost to this, and the run carries on.
+	 */
+	private void hung(Process p, HangWatch.Hang hang) {
+		Map<String, Path> files = new LinkedHashMap<>();
+		files.put("latest.log", dir.resolve("logs").resolve("latest.log"));
+		String why = Hangs.seen(hang, Hangs.keep(run.whoseGame(this), hang, files, lastLines()));
+		synchronized (run) {
+			if (state == State.ENDED || state == State.CANCELLED) return;
+			stoppedBecause = why;
+		}
+		run.say("game " + number + " " + why);
+		stop(p);
 	}
 
 	/** Waits for a slot. Null if the queue can't be reached: the game then runs anyway, as games do without Spawnproof. */
@@ -157,6 +189,7 @@ final class Game implements Runnable {
 					lastLines.addLast(line);
 					if (lastLines.size() > 30) lastLines.removeFirst();
 				}
+				written++;
 			}
 			log.flush();
 		} catch (IOException ignored) {

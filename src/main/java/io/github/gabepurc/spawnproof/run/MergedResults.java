@@ -47,6 +47,22 @@ public final class MergedResults {
 				(int) Json.num(junit, "cases", 0), (int) Json.num(junit, "failures", 0), (int) Json.num(junit, "errors", 0), game, from);
 		}
 
+		/**
+		 * The same part, saying why its game went. A game that's stopped saves what the test had done so far on its way
+		 * out, but all it knows is that it's closing; the run that stopped it knows why. A test's own error is left as it is.
+		 */
+		Part because(String why) {
+			Map<String, Object> error = Json.obj(result, "error");
+			String said = Json.str(error, "message");
+			if (said == null || said.isEmpty() || !"spawnproof".equals(Json.str(error, "type"))) return this;
+			Map<String, Object> told = new LinkedHashMap<>(error);
+			told.put("message", why);
+			Map<String, Object> r = new LinkedHashMap<>(result);
+			r.put("error", told);
+			return new Part(r, report.replace(said, why), junit.replace(attr(said), attr(why)).replace(text(said), text(why)), cases, failures,
+				errors, game, from);
+		}
+
 		/** A test that stopped with no results of its own: its game crashed or was stopped while it ran. */
 		static Part error(Map<String, Object> test, String message, int game) {
 			Map<String, Object> result = base(test, "error");

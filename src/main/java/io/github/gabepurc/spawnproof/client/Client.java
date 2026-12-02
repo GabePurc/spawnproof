@@ -83,6 +83,21 @@ public final class Client {
 			t.start();
 		}
 
+		/**
+		 * Tells the queue this slot's game hung and is being stopped, and where what's known of it was kept (null if nowhere).
+		 * An older Spawnproof takes no notice.
+		 */
+		public void hung(String kept) {
+			try {
+				Map<String, Object> m = new java.util.LinkedHashMap<>();
+				m.put("type", "hung");
+				m.put("kept", kept);
+				connection.wire.send(m);
+			} catch (IOException ignored) {
+				// The queue has gone: there's nobody to tell.
+			}
+		}
+
 		@Override
 		public void close() {
 			try {

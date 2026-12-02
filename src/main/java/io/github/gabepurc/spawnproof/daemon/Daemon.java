@@ -378,6 +378,12 @@ public final class Daemon {
 			while (true) {
 				Map<String, Object> next = wire.read();
 				if (next == null || "release".equals(next.get("type"))) break;
+				if ("hung".equals(next.get("type"))) {
+					// Its build noticed the game had stopped making progress, and is stopping it.
+					String kept = Json.str(next, "kept");
+					lease.hung = kept == null ? "" : kept;
+					log("hung #" + lease.id + " " + lease.describe() + (kept == null ? "" : ": what's known of it is in " + kept));
+				}
 			}
 		} finally {
 			stoppable.remove(lease.id);

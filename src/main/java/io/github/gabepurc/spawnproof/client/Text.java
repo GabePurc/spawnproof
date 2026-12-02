@@ -63,7 +63,10 @@ public final class Text {
 				out.append("  ").append(who(l)).append(", ").append(duration(Json.num(l, "durationMs", 0)));
 				long waited = Json.num(l, "waitedMs", 0);
 				if (waited >= 1000) out.append(" after waiting ").append(duration(waited));
-				out.append(", ended ").append(duration(now - Json.num(l, "endedAt", now))).append(" ago\n");
+				out.append(", ended ").append(duration(now - Json.num(l, "endedAt", now))).append(" ago");
+				String hung = Json.str(l, "hung");
+				if (hung != null) out.append(hung.isEmpty() ? ": it hung, and was stopped" : ": it hung, and was stopped (see " + hung + ")");
+				out.append('\n');
 			}
 		}
 		return out.toString().stripTrailing();

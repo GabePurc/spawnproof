@@ -56,6 +56,8 @@ public final class TestRun {
 	private final Path out;
 	private final boolean onlyFailures;
 	private final TestHistory history;
+	/** How long a game may show no sign of life (HangWatch), from the machine's settings. */
+	private final long hangMillis = DaemonConfig.load(Dirs.configFile()).hangMillis();
 	private final PrintStream console = System.out;
 	private final long startedAt = System.currentTimeMillis();
 	private Path socket;
@@ -349,7 +351,7 @@ public final class TestRun {
 				for (Path f : (Iterable<Path>) files::iterator) {
 					try {
 						MergedResults.Part p = MergedResults.Part.read(f, game.number, game.output());
-						if (test.equals(p.name())) return p;
+						if (test.equals(p.name())) return game.stoppedBecause != null ? p.because("game " + game.number + " " + game.stoppedBecause) : p;
 					} catch (IOException | RuntimeException ignored) {
 						// Cut short as the game went.
 					}
@@ -474,6 +476,18 @@ public final class TestRun {
 
 	long timeLimitMs() {
 		return Json.num(settings, "timeLimitMs", 0);
+	}
+
+	/** How long a game may show no sign of life before it's taken for hung (HangWatch); zero for never. */
+	long hangMillis() {
+		return hangMillis;
+	}
+
+	/** Whose game this is, for what's kept of it if it hangs. */
+	Map<String, Object> whoseGame(Game game) {
+		Map<String, Object> m = who("game " + game.number + " of a test run");
+		m.put("task", settings.get("task") + " (game " + game.number + ")");
+		return m;
 	}
 
 	/** Whose run this is, for the results the dashboard keeps. */

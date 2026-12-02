@@ -46,6 +46,8 @@ public final class Lease {
 	final Listener listener;
 	volatile long startedAt;
 	volatile String display;
+	/** Its game hung and was stopped (HangWatch): where what's known of that was kept, or "" if nowhere. Null otherwise. */
+	volatile String hung;
 	// Guarded by the scheduler: the last position told to the client, so it only hears about changes.
 	int toldPosition = -1;
 	String toldReason;
@@ -81,6 +83,7 @@ public final class Lease {
 		m.put("queuedAt", queuedAt);
 		if (startedAt > 0) m.put("startedAt", startedAt);
 		if (display != null) m.put("display", display);
+		if (hung != null) m.put("hung", hung);
 		return m;
 	}
 }
