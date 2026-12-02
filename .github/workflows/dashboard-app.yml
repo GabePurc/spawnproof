@@ -1,0 +1,130 @@
+name: Dashboard app
+
+# Builds the dashboard app (dashboard/) the way people get it: for Linux an AppImage and a .deb, and for macOS one app that
+# runs on both kinds of Mac, as a .dmg and packed for `spawnproof install --dashboard`. The files are kept on the run as
+# artifacts. Their names are the ones `spawnproof install --dashboard` asks a release for (DashboardApp, in the command).
+#
+# The release workflow calls this and puts the files on the release. It also runs for a pull request that touches the app
+# or this file, so that packaging has been tried before a release depends on it, and on main after, which keeps a cache
+# that a release's run can use.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the app says it is, like 0.5.0.
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - dashboard/**
+      - .github/workflows/dashboard-app.yml
+  push:
+    branches: [main]
+    paths:
+      - dashboard/**
+      - .github/workflows/dashboard-app.yml
+
+permissions:
+  contents: read
+
+env:
+  # The release's version; for a pull request or main, the one main is working towards (see "The version" below).
+  VERSION: ${{ inputs.version }}
+  # Tauri's own command, which does the packaging. One version, so a release is packaged by what was tried.
+  TAURI_CLI: 2.13.0
+
+jobs:
+  linux:
+    # The oldest Ubuntu GitHub runs: an app built against an older system's libraries runs on newer ones, not the other
+    # way round.
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version
+        if: env.VERSION == ''
+        run: echo "VERSION=$(sed -n 's/^version=//p' ../gradle.properties | sed 's/-SNAPSHOT$//')" >> "$GITHUB_ENV"
+      # The tray's library is here to be put inside the AppImage, which runs where it isn't installed.
+      - run: >
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
+          libayatana-appindicator3-dev file xvfb dbus
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard
+      - run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      - run: cargo tauri build --ci --bundles deb,appimage --config "{\"version\":\"$VERSION\"}"
+      - name: Name the files as the command asks for them
+        run: |
+          mkdir out
+          cp target/release/bundle/appimage/*.AppImage "out/spawnproof-dashboard-$VERSION-linux-x86_64.AppImage"
+          cp target/release/bundle/deb/*.deb "out/spawnproof-dashboard-$VERSION-linux-amd64.deb"
+          ls -l out
+      - name: The AppImage has the tray's library in it, and starts
+        run: |
+          app="$PWD/out/spawnproof-dashboard-$VERSION-linux-x86_64.AppImage"
+          (cd "$RUNNER_TEMP" && "$app" --appimage-extract > /dev/null)
+          find "$RUNNER_TEMP/squashfs-root" -name 'libayatana-appindicator3.so*' | grep .
+          # Started for the tray it stays up: without a tray library it would go at once. (The machine CI runs on can't
+          # mount an AppImage, so it's unpacked to run.)
+          export APPIMAGE_EXTRACT_AND_RUN=1 SPAWNPROOF_HOME="$RUNNER_TEMP/spawnproof"
+          dbus-run-session -- xvfb-run -a "$app" --tray &
+          sleep 15
+          kill -0 $! || { echo "::error::The AppImage didn't stay running."; exit 1; }
+          pkill -f spawnproof-dashboard || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-linux
+          path: dashboard/out/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version
+        if: env.VERSION == ''
+        run: echo "VERSION=$(sed -n 's/^version=//p' ../gradle.properties | sed 's/-SNAPSHOT$//')" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard
+      - run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      # One app for Apple's chips and Intel's. It's signed "ad hoc" (tauri.conf.json): there's no Apple developer account
+      # behind it, so a Mac asks before opening one that a browser downloaded.
+      - run: cargo tauri build --ci --target universal-apple-darwin --bundles app,dmg --config "{\"version\":\"$VERSION\"}"
+      - name: Name the files as the command asks for them
+        env:
+          # Leaves out the "._" files macOS's tar would add for the app's extended attributes.
+          COPYFILE_DISABLE: 1
+        run: |
+          mkdir out
+          bundle=target/universal-apple-darwin/release/bundle
+          cp "$bundle"/dmg/*.dmg "out/spawnproof-dashboard-$VERSION-macos.dmg"
+          tar -czf "out/spawnproof-dashboard-$VERSION-macos.app.tar.gz" -C "$bundle/macos" Spawnproof.app
+          ls -l out
+      - name: The packed app is for both kinds of Mac, is signed, and starts
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "out/spawnproof-dashboard-$VERSION-macos.app.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/Spawnproof.app"
+          lipo -archs "$app/Contents/MacOS/spawnproof-dashboard" | tee /dev/stderr | grep -q 'x86_64.*arm64\|arm64.*x86_64'
+          codesign --verify --deep --strict "$app"
+          export SPAWNPROOF_HOME="$RUNNER_TEMP/spawnproof"
+          "$app/Contents/MacOS/spawnproof-dashboard" --tray &
+          sleep 15
+          kill -0 $! || { echo "::error::The app didn't stay running."; exit 1; }
+          kill $!
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-macos
+          path: dashboard/out/*
+          if-no-files-found: error

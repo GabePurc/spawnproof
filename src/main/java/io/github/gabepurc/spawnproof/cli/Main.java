@@ -53,9 +53,10 @@ public final class Main {
 		                         spawnproof test and these options, and put the result on the pull request as a check
 		  unwatch [<owner/repo>] Stop watching (this folder's repo, or the one named)
 		  pr <number>            Test a pull request of this folder's repo now: one from a fork, or one to run again
-		  install [--init-script] [--service]
+		  install [--init-script] [--service] [--dashboard]
 		                         Put `spawnproof` in ~/.local/bin; --init-script also queues every Gradle build's games;
-		                         --service starts the daemon when you log in (systemd), for watched repos
+		                         --service starts the daemon when you log in (systemd), for watched repos; --dashboard
+		                         fetches the dashboard app for this machine from this version's release
 		  dashboard              Open the dashboard app: projects, live games, past results with screenshots
 		  start                  Start the daemon if it isn't running (the first game starts it anyway)
 		  stop [--force]         Stop the daemon (it starts again with the next game)
@@ -307,6 +308,20 @@ public final class Main {
 				"// through Spawnproof (https://github.com/GabePurc/spawnproof). Delete this file to stop.")));
 			out.println("Installed " + initScript);
 		}
+		// The dashboard app, from this version's release: when it's asked for, and when an earlier install fetched one that
+		// this version has now left behind, so the app and the daemon it talks to stay the same version.
+		boolean asked = args.contains("--dashboard");
+		String had = DashboardApp.fetchedVersion();
+		if (asked || had != null && !had.equals(Version.VERSION) && DashboardApp.released(Version.VERSION)) {
+			try {
+				Path app = DashboardApp.fetch(Version.VERSION, out);
+				out.println("Installed " + app + ": `spawnproof dashboard` opens it."
+					+ (had != null ? " If the dashboard is open now, quit it and open it again to get this one." : ""));
+			} catch (IOException e) {
+				if (asked) throw e;
+				out.println("The dashboard app is still Spawnproof " + had + "'s: " + e.getMessage() + ". `spawnproof install --dashboard` tries again.");
+			}
+		}
 		return 0;
 	}
 
@@ -366,9 +381,14 @@ public final class Main {
 	private static int dashboard(PrintStream out) throws IOException {
 		Path app = dashboardApp();
 		if (app == null) {
-			out.println("The dashboard app isn't installed. Until releases carry it, build it from a clone of Spawnproof: in dashboard/, run\n"
-				+ "  cargo build --release\n"
-				+ "then copy target/release/spawnproof-dashboard to ~/.local/bin (or point SPAWNPROOF_DASHBOARD at it).");
+			out.println(DashboardApp.released(Version.VERSION)
+				? "The dashboard app isn't installed. `spawnproof install --dashboard` fetches it for this machine, or download it from\n"
+					+ "  " + DashboardApp.releasePage(Version.VERSION) + "\n"
+					+ "(the AppImage or .deb on Linux, the .dmg on macOS). If it's somewhere other than the PATH, point SPAWNPROOF_DASHBOARD at it."
+				: "The dashboard app isn't installed, and this is Spawnproof " + Version.VERSION + ", which hasn't been released, so there's none "
+					+ "to fetch for it. Build it from the clone this jar came from: in dashboard/, run\n"
+					+ "  cargo build --release\n"
+					+ "then copy target/release/spawnproof-dashboard to ~/.local/bin (or point SPAWNPROOF_DASHBOARD at it).");
 			return 1;
 		}
 		Client.callCurrent(Map.of("type", "status"), message -> out.println("spawnproof: " + message));
@@ -396,18 +416,21 @@ public final class Main {
 		return command;
 	}
 
-	/** SPAWNPROOF_DASHBOARD, or spawnproof-dashboard on the PATH or in ~/.local/bin; null if there's none. */
+	/**
+	 * SPAWNPROOF_DASHBOARD, or spawnproof-dashboard on the PATH, or where the app is installed (~/.local/bin, and on macOS the
+	 * Applications folders); null if there's none.
+	 */
 	static Path dashboardApp() {
 		String set = System.getenv("SPAWNPROOF_DASHBOARD");
 		if (set != null && !set.isBlank()) return Files.isExecutable(Path.of(set)) ? Path.of(set) : null;
 		String name = Dirs.isWindows() ? "spawnproof-dashboard.exe" : "spawnproof-dashboard";
 		List<Path> places = new ArrayList<>();
 		for (String dir : String.valueOf(System.getenv("PATH")).split(java.io.File.pathSeparator)) {
-			if (!dir.isBlank()) places.add(Path.of(dir));
+			if (!dir.isBlank()) places.add(Path.of(dir).resolve(name));
 		}
-		places.add(Path.of(System.getProperty("user.home"), ".local", "bin"));
-		for (Path dir : places) {
-			Path app = dir.resolve(name);
+		places.add(Path.of(System.getProperty("user.home"), ".local", "bin", name));
+		places.addAll(DashboardApp.places());
+		for (Path app : places) {
 			if (Files.isRegularFile(app) && Files.isExecutable(app)) return app;
 		}
 		return null;

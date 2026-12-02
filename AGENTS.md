@@ -38,6 +38,9 @@ The README says what each does for its users. `fabric/README.md` covers the test
   does. On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `libxdo-dev`. Its window can be looked
   at in a browser by standing in for `window.__TAURI__` with sample data. Its tray icon needs `libayatana-appindicator3-1`
   when it runs, not to build. CI also builds it on macOS, which is the only place its macOS-only lines get compiled.
+- `cargo tauri build --bundles deb,appimage` in `dashboard/` packages the app as a release does (it needs
+  `cargo install tauri-cli`, and on Linux `libayatana-appindicator3-dev` to put in the AppImage). The `Dashboard app`
+  workflow does that on Linux and macOS for any PR that touches `dashboard/`, and keeps the files on its run.
 - `./gradlew :fabric:publishToMavenLocal` puts Spawnproof for Fabric in Maven Local, for trying it in a mod's build.
 - The Fabric half needs JDK 25 (Minecraft 26.x); the plugin is compiled for Java 17, so it loads in any mod's Gradle.
 
@@ -46,8 +49,12 @@ The README says what each does for its users. `fabric/README.md` covers the test
 - `version` in `gradle.properties` is the next release, as a snapshot (`0.5.0-SNAPSHOT`).
 - A release is a GitHub release on `main` tagged `v0.5.0`, made only when the user asks: Maven Central keeps every version
   for good. `.github/workflows/release.yml` checks the tag against `gradle.properties`, then puts each loader's library on
-  Maven Central (`spawnproof-fabric` so far), the plugin on the Gradle Plugin Portal and the jar on the release. If one of those jobs fails, rerun only
-  that job.
+  Maven Central (`spawnproof-fabric` so far), the plugin on the Gradle Plugin Portal, and on the release the jar and the
+  dashboard app (`dashboard-app.yml` builds it: an AppImage and a `.deb` for Linux, a `.dmg` and the packed app for
+  macOS). If one of those jobs fails, rerun only that job.
+- The dashboard app's files are named for `spawnproof install --dashboard` to find (`DashboardApp` in the command): a
+  name changed in one place has to change in the other. The macOS app is signed ad hoc, with no Apple developer account
+  behind it.
 - After a release, the next change's PR moves `version` on to the next snapshot.
 - The workflow's secrets:
   - `CENTRAL_USERNAME` and `CENTRAL_PASSWORD`, a Central Portal user token;

@@ -1,8 +1,9 @@
 name: Release
 
 # Publishing a GitHub release tagged vX.Y.Z puts that version out: each loader's library on Maven Central (Spawnproof for
-# Fabric so far), the Gradle plugin on the Gradle Plugin Portal, and the jar the command installs from on the release itself. The tag has to be on a commit
-# whose gradle.properties says X.Y.Z-SNAPSHOT, so a release is always the version main was working towards.
+# Fabric so far), the Gradle plugin on the Gradle Plugin Portal, and on the release itself the jar the command installs
+# from and the dashboard app for Linux and macOS. The tag has to be on a commit whose gradle.properties says
+# X.Y.Z-SNAPSHOT, so a release is always the version main was working towards.
 #
 # Each place is its own job: if one fails, "Re-run failed jobs" retries only that one. Maven Central keeps every release for
 # good, so a version that reached it can't be published there again.
@@ -88,3 +89,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
           VERSION: ${{ needs.version.outputs.version }}
+
+  # The dashboard app, built for Linux and macOS as dashboard-app.yml describes. Its two builds are jobs of their own
+  # there, so one that fails can be run again alone.
+  dashboard:
+    needs: version
+    uses: ./.github/workflows/dashboard-app.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  # What those built goes on the release, beside the jar: `spawnproof install --dashboard` fetches from there.
+  dashboard-files:
+    needs: dashboard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dashboard-*
+          merge-multiple: true
+          path: files
+      - run: gh release upload "$TAG" files/* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
