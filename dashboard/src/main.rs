@@ -255,6 +255,7 @@ fn app_settings(app: AppHandle) -> Value {
         "notices": now.notices,
         "startAtLogin": settings::starts_at_login(),
         "loginEntry": settings::login_entry(),
+        "version": app.package_info().version.to_string(),
     })
 }
 
@@ -498,6 +499,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The app is released with the rest of Spawnproof, as the same version. Cargo.toml has to say it again, since Cargo
+    /// reads no other file for it: this fails when gradle.properties has moved on and Cargo.toml hasn't.
+    #[test]
+    fn the_apps_version_is_the_projects() {
+        let properties = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../gradle.properties")).unwrap();
+        let planned = properties.lines().find_map(|line| line.strip_prefix("version=")).expect("gradle.properties says the version");
+        assert_eq!(
+            env!("CARGO_PKG_VERSION"),
+            planned.trim().trim_end_matches("-SNAPSHOT"),
+            "dashboard/Cargo.toml and gradle.properties disagree: set `version` in dashboard/Cargo.toml, then run `cargo build` there so Cargo.lock follows"
+        );
+    }
 
     #[test]
     fn decodes_escaped_paths() {

@@ -732,6 +732,10 @@ input.short {
 	color: var(--muted);
 }
 
+.about {
+	margin: 12px 4px 0;
+}
+
 /* A rerun's row: the buttons stay at the top when its console is open. */
 .row.top {
 	align-items: flex-start;
