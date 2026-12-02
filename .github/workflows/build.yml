@@ -41,3 +41,21 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
+
+  # The same app on macOS, where its tray is the menu bar and a few of its lines are macOS's own: this is the only place
+  # those get compiled.
+  dashboard-macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dashboard
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
