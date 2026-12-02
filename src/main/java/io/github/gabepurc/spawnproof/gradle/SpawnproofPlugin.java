@@ -1,6 +1,7 @@
 package io.github.gabepurc.spawnproof.gradle;
 
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.run.HangWatch;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
@@ -21,6 +22,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -88,7 +90,9 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 		//   it from when the game starts (TimeLimit);
 		// - a hidden production run's java becomes a script that puts it on the hidden display (HiddenLauncher), whichever
 		//   java the build chose for it;
-		// - with -Pspawnproof.games or -Pspawnproof.onlyFailures, the game's java becomes a test run (TestRunLauncher).
+		// - with -Pspawnproof.games or -Pspawnproof.onlyFailures, the game's java becomes a test run (TestRunLauncher);
+		// - a test game gets a mark of its own on its command line, which is how the build finds the game it started when
+		//   it watches it for signs of life (HangWatch).
 		project.getGradle().getTaskGraph().whenReady(graph -> {
 			boolean testRun = games.isPresent() || flag(onlyFailures);
 			for (Takeover t : takeovers) {
@@ -101,6 +105,9 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 						t.task().getTimeout().set((Duration) null);
 					}
 					if (t.productionRun() && Dirs.isLinux() && t.hidden().get()) t.hideable().set(HiddenLauncher.wrap(t.task()));
+					String mark = UUID.randomUUID().toString();
+					t.mark().set(mark);
+					passSettings(t.task(), Map.of(HangWatch.MARK, providers.provider(() -> mark)));
 				}
 				if (!testRun) continue;
 				if (t.task() instanceof JavaExec) {
@@ -137,11 +144,12 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 			Property<Boolean> testRun = project.getObjects().property(Boolean.class).convention(false);
 			// False for a game that was to be hidden but couldn't be, so the queue isn't told it's hidden.
 			Property<Boolean> hideable = project.getObjects().property(Boolean.class).convention(true);
-			takeovers.add(new Takeover(task, productionRun, kind, role, hidden, limit, testRun, hideable));
+			Property<String> mark = project.getObjects().property(String.class);
+			takeovers.add(new Takeover(task, productionRun, kind, role, hidden, limit, testRun, hideable, mark));
 			task.usesService(service);
 			Provider<Boolean> rerun = providers.provider(() -> flag(onlyFailures));
 			task.doFirst(new AcquireAction(service, role, exclusive, hidden.zip(hideable, (h, can) -> h && can), limit, projectName, rootDir,
-				testRun, games, rerun));
+				testRun, games, rerun, mark));
 			task.doLast(new TimeLimit.Stop(service));
 		});
 
@@ -171,7 +179,7 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 	}
 
 	private record Takeover(Task task, boolean productionRun, Provider<String> kind, Provider<String> role, Provider<Boolean> hidden,
-		Property<Duration> limit, Property<Boolean> testRun, Property<Boolean> hideable) {}
+		Property<Duration> limit, Property<Boolean> testRun, Property<Boolean> hideable, Property<String> mark) {}
 
 	/** -Pspawnproof.tests and the like, to the game as system properties: JavaExec's own, or a production run's JVM arguments. */
 	@SuppressWarnings("unchecked")

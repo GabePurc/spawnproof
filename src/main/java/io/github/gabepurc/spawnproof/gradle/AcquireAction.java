@@ -28,9 +28,12 @@ final class AcquireAction implements Action<Task> {
 	private final Provider<Boolean> testRun;
 	private final Provider<String> games;
 	private final Provider<Boolean> onlyFailures;
+	/** The mark on the game's command line (HangWatch.MARK), if it was given one. */
+	private final Provider<String> mark;
 
 	AcquireAction(Provider<LeaseService> service, Provider<String> role, Provider<Boolean> exclusive, Provider<Boolean> hidden,
-		Provider<Duration> limit, String project, String dir, Provider<Boolean> testRun, Provider<String> games, Provider<Boolean> onlyFailures) {
+		Provider<Duration> limit, String project, String dir, Provider<Boolean> testRun, Provider<String> games, Provider<Boolean> onlyFailures,
+		Provider<String> mark) {
 		this.service = service;
 		this.role = role;
 		this.exclusive = exclusive;
@@ -41,6 +44,7 @@ final class AcquireAction implements Action<Task> {
 		this.testRun = testRun;
 		this.games = games;
 		this.onlyFailures = onlyFailures;
+		this.mark = mark;
 	}
 
 	@Override
@@ -72,6 +76,7 @@ final class AcquireAction implements Action<Task> {
 			String display = System.getenv("SPAWNPROOF_DISPLAY");
 			if (hide && display != null) useDisplay(task, display);
 			startClock(task);
+			watch(task, role);
 			return;
 		}
 		Map<String, Object> request = new LinkedHashMap<>();
@@ -87,6 +92,20 @@ final class AcquireAction implements Action<Task> {
 		String display = service.get().acquire(task, request, hide);
 		if (hide && display != null) useDisplay(task, display);
 		startClock(task);
+		watch(task, role);
+	}
+
+	/** A test game is watched for signs of life from here until its task is done. Not a game someone is playing. */
+	private void watch(Task task, String role) {
+		String marked = mark.getOrNull();
+		if (!Rules.TEST.equals(role) || marked == null) return;
+		Map<String, Object> who = new LinkedHashMap<>();
+		who.put("project", project);
+		who.put("task", task.getPath());
+		who.put("dir", dir);
+		who.put("branch", Git.branch(Path.of(dir)));
+		who.put("label", System.getenv("SPAWNPROOF_LABEL"));
+		service.get().watch(task, marked, who);
 	}
 
 	/** The test run's settings, for TestRunLauncher's script to pass on (io.github.gabepurc.spawnproof.run.TestRun). */

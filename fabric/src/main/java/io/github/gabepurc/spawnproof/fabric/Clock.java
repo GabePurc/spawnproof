@@ -24,6 +24,8 @@ public final class Clock {
 	private static final long FRAME_NANOS_TIMES_59 = 10L * NANOS_PER_TICK;
 	/** A game drawing no frames for this long is stuck: it says where, and stops. */
 	private static final long STALL_MILLIS = 120_000L;
+	/** A game still open this long after its tests ended isn't going to close itself. */
+	private static final long CLOSES_WITHIN_MILLIS = 60_000L;
 
 	public static volatile long ticks;
 	private static long start;
@@ -55,17 +57,32 @@ public final class Clock {
 					return;
 				}
 				if (frames == seen) {
-					System.out.println("[spawnproof] no frame for " + STALL_MILLIS / 1000L + " s, so the game is stopped. Threads:");
-					Thread.getAllStackTraces().forEach((thread, stack) -> {
-						System.out.println(thread.getName());
-						for (StackTraceElement line : stack) System.out.println("\tat " + line);
-					});
-					Runner.stalled(STALL_MILLIS);
+					Runner.stalled(STALL_MILLIS, Threads.write("No frame for " + STALL_MILLIS / 1000L + " s, so the game is stopped."));
 					Runtime.getRuntime().halt(1);
 				}
 				seen = frames;
 			}
 		}, "Spawnproof stall watch");
+		watch.setDaemon(true);
+		watch.start();
+	}
+
+	/**
+	 * The tests are over and their results written: the game closes now. One that doesn't (something it waits for on the
+	 * way out never comes) would sit there with its window up, holding its slot and the build that's waiting for it. It's
+	 * closed after a while, with the result it already has: {@code failed} says which.
+	 */
+	static void expectTheGameToClose(boolean failed) {
+		Thread watch = new Thread(() -> {
+			try {
+				Thread.sleep(CLOSES_WITHIN_MILLIS);
+			} catch (InterruptedException e) {
+				return;
+			}
+			Runner.leftOpen(CLOSES_WITHIN_MILLIS,
+				Threads.write("The tests ended " + CLOSES_WITHIN_MILLIS / 1000L + " s ago and the game is still open, so it's closed."));
+			Runtime.getRuntime().halt(failed ? 1 : 0);
+		}, "Spawnproof closing watch");
 		watch.setDaemon(true);
 		watch.start();
 	}

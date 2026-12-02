@@ -360,6 +360,36 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	void aGameThatStopsMakingProgressIsStoppedByTheRunAndTheRestCarryOn() throws IOException {
+		Files.writeString(home.resolve("config/config.properties"), "slots=2\ndisplay=none\nhangSeconds=2\n");
+		// The game hangs in b, for two minutes if it's left to. Nobody stops it: the run sees for itself.
+		BuildResult result = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=1", "-PfakeStuck=b").buildAndFail();
+		Map<String, Object> r = results();
+		assertEquals(List.of("a", "b", "c", "d"), names(r), result.getOutput());
+		Map<String, Map<String, Object>> tests = new LinkedHashMap<>();
+		for (Map<String, Object> t : Json.list(r, "tests")) tests.put(Json.str(t, "name"), t);
+		assertEquals("passed", tests.get("a").get("status"), tests.toString());
+		assertEquals("error", tests.get("b").get("status"), tests.toString());
+		assertEquals("passed", tests.get("c").get("status"), "a game in its place ran the rest: " + tests);
+		assertEquals("passed", tests.get("d").get("status"), tests.toString());
+
+		Path kept;
+		try (var hangs = Files.list(home.resolve("state/hangs"))) {
+			kept = hangs.findFirst().orElseThrow();
+		}
+		String why = Json.str(Json.obj(tests.get("b"), "error"), "message");
+		assertTrue(why.startsWith("game 1 stopped making progress: it used no processor time and wrote nothing for"), why);
+		assertTrue(why.contains("are kept in " + kept), "the test's own result says where to look: " + why);
+		assertTrue(result.getOutput().contains("game 1 stopped making progress"), result.getOutput());
+
+		Map<String, Object> record = Json.parseObject(Files.readString(kept.resolve("hang.json")));
+		assertEquals(":runClientGameTest (game 1)", record.get("task"));
+		String threads = Files.readString(kept.resolve(Json.str(Json.list(record, "processes").get(0), "threads")));
+		assertTrue(threads.contains("FakeGame.main"), "the thread dump shows where the game was stuck: " + threads);
+		assertTrue(Files.readString(kept.resolve("console.txt")).contains("[spawnproof] b: started"), "and the last it said");
+	}
+
+	@Test
 	void aStuckGameIsStoppedFromTheQueueAndTheRunCarriesOn() throws Exception {
 		ExecutorService pool = Executors.newSingleThreadExecutor();
 		try {

@@ -49,6 +49,8 @@ final class Results {
 	private final boolean parts;
 	private final List<TestRecord> tests = new ArrayList<>();
 	private final List<String> problems = new ArrayList<>();
+	/** Things worth knowing about the run that aren't faults of its tests: the game had to be closed, say. */
+	private final List<String> notes = new ArrayList<>();
 	private int notPicked;
 	private volatile TestRecord current;
 	private boolean finished;
@@ -143,6 +145,15 @@ final class Results {
 		}
 		write(dir.relativize(file).toString(), Json.write(part));
 		return file;
+	}
+
+	/**
+	 * Something worth knowing about the run that doesn't change how its tests went. One that comes after the run is over
+	 * is written into the results all the same.
+	 */
+	synchronized void note(String message) {
+		notes.add(message);
+		if (finished) writeFiles();
 	}
 
 	/** A problem with the run itself: no test picked, a name that picks none. */
@@ -288,6 +299,7 @@ final class Results {
 		m.put("durationMs", (finished ? endedAt : System.currentTimeMillis()) - startedAt);
 		m.put("counts", counts());
 		if (!problems.isEmpty()) m.put("problems", problems);
+		if (!notes.isEmpty()) m.put("notes", notes);
 		Map<String, Object> clock = new LinkedHashMap<>();
 		clock.put("mode", Clock.FAST ? "frames" : "real");
 		clock.put("ticks", ticks());
@@ -372,6 +384,7 @@ final class Results {
 		if (!selection.exclude().isEmpty()) out.append("Skipped: ").append(String.join(", ", selection.exclude())).append('\n');
 		if (notPicked > 0) out.append(plural(notPicked, "other test")).append(" not picked\n");
 		for (String p : problems) out.append("PROBLEM: ").append(p).append('\n');
+		for (String n : notes) out.append("NOTE: ").append(n).append('\n');
 		for (TestRecord t : tests) out.append('\n').append(section(t));
 		return out.toString();
 	}

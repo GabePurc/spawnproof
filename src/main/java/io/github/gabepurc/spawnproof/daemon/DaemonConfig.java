@@ -28,6 +28,11 @@ public final class DaemonConfig {
 	volatile int watchSeconds = 60;
 	/** How many past test runs of each task in each checkout keep their results, for the dashboard. */
 	volatile int keepRuns = io.github.gabepurc.spawnproof.run.KeptRuns.DEFAULT_KEEP;
+	/**
+	 * A test game that uses no processor time and writes nothing for this long has hung, and is stopped (HangWatch). Zero
+	 * leaves games alone.
+	 */
+	volatile int hangSeconds = 120;
 	/** Where GitHub's API is: another address for GitHub Enterprise, or for the tests' stand-in. */
 	volatile String githubApi = "https://api.github.com";
 
@@ -73,13 +78,14 @@ public final class DaemonConfig {
 				case "displayIdleMinutes" -> displayIdleMinutes = range(value, 1, 7 * 24 * 60);
 				case "watchSeconds" -> watchSeconds = range(value, 1, 3600);
 				case "keepRuns" -> keepRuns = range(value, 1, 1000);
+				case "hangSeconds" -> hangSeconds = range(value, 0, 24 * 60 * 60);
 				case "githubApi" -> {
 					if (!value.matches("https?://\\S+")) return "githubApi is an address, like https://api.github.com";
 					githubApi = value.replaceAll("/+$", "");
 				}
 				default -> {
 					return "unknown setting '" + key + "' (slots, display, resolution, holdWhilePlaying, idleMinutes, displayIdleMinutes, watchSeconds, "
-						+ "keepRuns, githubApi)";
+						+ "keepRuns, hangSeconds, githubApi)";
 				}
 			}
 		} catch (IllegalArgumentException e) {
@@ -115,6 +121,7 @@ public final class DaemonConfig {
 		m.put("displayIdleMinutes", displayIdleMinutes);
 		m.put("watchSeconds", watchSeconds);
 		m.put("keepRuns", keepRuns);
+		m.put("hangSeconds", hangSeconds);
 		m.put("githubApi", githubApi);
 		return m;
 	}
@@ -125,6 +132,11 @@ public final class DaemonConfig {
 
 	public int keepRuns() {
 		return keepRuns;
+	}
+
+	/** How long a test game may show no sign of life before it's taken for hung, in milliseconds; zero for never. */
+	public long hangMillis() {
+		return hangSeconds * 1000L;
 	}
 
 	public String githubApi() {

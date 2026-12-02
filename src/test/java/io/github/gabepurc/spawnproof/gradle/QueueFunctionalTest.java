@@ -257,6 +257,85 @@ class QueueFunctionalTest {
 		assertTrue(Files.exists(a.resolve("ran.txt")), "the game ran to the end");
 	}
 
+	/** What {@code spawnproof status} prints. */
+	private static String status() {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		Main.run(new String[] {"status"}, new PrintStream(out), new PrintStream(new ByteArrayOutputStream()));
+		return out.toString();
+	}
+
+	/** The first folder kept of a hung game, once there is one. */
+	private Path hang() throws IOException {
+		try (var kept = Files.list(home.resolve("state/hangs"))) {
+			return kept.findFirst().orElseThrow();
+		}
+	}
+
+	@Test
+	void aGameThatStopsMakingProgressIsStoppedAndWhatItWasDoingIsKept() throws Exception {
+		Files.writeString(home.resolve("config/config.properties"), "slots=1\ndisplay=none\nhangSeconds=2\n");
+		// The game says a word and then does nothing for a minute, as one frozen while it starts would.
+		Path a = project("mod-a", true, 60_000, "");
+		Files.writeString(a.resolve("src/main/java/FakeGame.java"), String.join("\n",
+			"public class FakeGame {",
+			"\tpublic static void main(String[] args) throws Exception {",
+			"\t\tSystem.out.println(\"opening the window\");",
+			"\t\tThread.sleep(60_000);",
+			"\t\tjava.nio.file.Files.writeString(java.nio.file.Path.of(args[0]), \"finished\");",
+			"\t}",
+			"}",
+			""));
+		long start = System.currentTimeMillis();
+		BuildResult result = runner(a, Map.of(), "runClientGameTest").buildAndFail();
+		assertTrue(System.currentTimeMillis() - start < 40_000, "stopped well before the game's 60 s");
+		assertFalse(Files.exists(a.resolve("ran.txt")), "the game didn't finish");
+		assertTrue(result.getOutput().contains(":runClientGameTest's game stopped making progress: it used no processor time and wrote nothing for"),
+			result.getOutput());
+
+		Path kept = hang();
+		assertTrue(result.getOutput().contains("are kept in " + kept), "the build says where to look: " + result.getOutput());
+		Map<String, Object> record = Json.parseObject(Files.readString(kept.resolve("hang.json")));
+		assertEquals(":runClientGameTest", record.get("task"));
+		assertEquals("mod-a", record.get("project"));
+		Map<String, Object> jvm = Json.list(record, "processes").get(0);
+		String threads = Files.readString(kept.resolve(Json.str(jvm, "threads")));
+		assertTrue(threads.contains("FakeGame.main"), "the thread dump shows where the game was stuck: " + threads);
+		assertTrue(Files.readString(kept.resolve("console.txt")).contains("opening the window"), "and the last it said");
+
+		assertTrue(history(1).get(0).contains("\"hung\":\"" + kept), "the queue's record of the game says it hung");
+		assertTrue(status().contains("it hung, and was stopped (see " + kept + ")"), status());
+	}
+
+	@Test
+	void aSlowGameThatKeepsWorkingIsLeftToFinish() throws Exception {
+		Files.writeString(home.resolve("config/config.properties"), "slots=1\ndisplay=none\nhangSeconds=2\n");
+		// Six seconds of work without a word: three times what the watch waits, but not for a moment idle.
+		Path a = project("mod-a", true, 0, "");
+		Files.writeString(a.resolve("src/main/java/FakeGame.java"), String.join("\n",
+			"public class FakeGame {",
+			"\tpublic static void main(String[] args) throws Exception {",
+			"\t\tlong until = System.nanoTime() + 6_000_000_000L;",
+			"\t\tlong turns = 0;",
+			"\t\twhile (System.nanoTime() < until) turns++;",
+			"\t\tjava.nio.file.Files.writeString(java.nio.file.Path.of(args[0]), \"finished after \" + turns);",
+			"\t}",
+			"}",
+			""));
+		BuildResult result = runner(a, Map.of(), "runClientGameTest").build();
+		assertTrue(Files.exists(a.resolve("ran.txt")), "the game finished: " + result.getOutput());
+		assertFalse(Files.exists(home.resolve("state/hangs")), "nothing was taken for a hang");
+	}
+
+	@Test
+	void aGameBeingDebuggedIsLeftAlone() throws Exception {
+		Files.writeString(home.resolve("config/config.properties"), "slots=1\ndisplay=none\nhangSeconds=2\n");
+		// Stopped at a breakpoint a game looks just like a hung one, so one that a debugger can attach to isn't judged.
+		Path a = project("mod-a", true, 6_000, "\tjvmArgs '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:0'");
+		BuildResult result = runner(a, Map.of(), "runClientGameTest").build();
+		assertTrue(Files.exists(a.resolve("ran.txt")), "the game finished: " + result.getOutput());
+		assertFalse(Files.exists(home.resolve("state/hangs")), "nothing was taken for a hang");
+	}
+
 	@Test
 	void theTimeoutStillStopsAGameThatRunsTooLong() throws Exception {
 		Path a = project("mod-a", true, 60_000, "\ttimeout = java.time.Duration.ofSeconds(3)");
