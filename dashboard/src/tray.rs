@@ -176,7 +176,7 @@ pub fn draw(icon: &[u8], width: u32, height: u32, look: Look) -> Vec<u8> {
     let disc: [f32; 3] = match look {
         Look::Idle => return out,
         Look::Offline => {
-            for pixel in out.chunks_exact_mut(4) {
+            for pixel in out.as_chunks_mut::<4>().0 {
                 let grey = (0.30 * pixel[0] as f32 + 0.59 * pixel[1] as f32 + 0.11 * pixel[2] as f32) as u8;
                 pixel[..3].fill(grey);
                 pixel[3] = (pixel[3] as f32 * 0.55) as u8;
