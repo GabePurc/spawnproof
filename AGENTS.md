@@ -34,6 +34,9 @@ The README says what each does for its users. `fabric/README.md` covers the test
   home's `config/config.properties`, the hang watch stops it in half a minute and keeps what it was doing in
   `state/hangs/`.
   Results land in `fabric/build/run/clientGameTest/spawnproof/`.
+- With a plugin that has it (0.5.0 on), a test game that's exactly what last passed is skipped, this repo's self-test
+  included: `> Task :fabric:runClientGameTest SKIPPED` with a line from Spawnproof saying so isn't a fault. Add
+  `-Pspawnproof.rerun` (or `--rerun` to `spawnproof test`) when the point is to see the game run.
 - `java -jar ../build/libs/spawnproof-0.5.0-SNAPSHOT.jar test --games 2`, in `fabric/` after `./gradlew build`, runs that
   self-test as a test run across two games with this checkout's plugin. It queues on the machine's daemon, which then
   runs this build until another build replaces it.

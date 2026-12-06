@@ -107,7 +107,9 @@ final class PrTest {
 		if (!dir.startsWith(checkout) || !Files.isDirectory(dir)) return Report.error("The commit has no folder " + watch.path() + " to run the tests from");
 		List<String> command;
 		try {
-			command = TestCommand.build(dir, watch.args());
+			command = new ArrayList<>(TestCommand.build(dir, watch.args()));
+			// A pull request's check is a run of its commit, every time: never the pass of a build that came to the same thing.
+			command.add(TestCommand.RERUN);
 		} catch (TestCommand.BadOptions e) {
 			return Report.error("spawnproof watch's options don't work: " + e.getMessage());
 		} catch (IOException e) {

@@ -102,7 +102,7 @@ class RerunsTest {
 		Map<String, Object> done = finished(id(reply));
 		assertEquals("passed", done.get("state"));
 		assertEquals("every test", done.get("what"));
-		assertEquals(":runClientGameTest -Pspawnproof.games", args(), "spawnproof test, with the run's task");
+		assertEquals(":runClientGameTest -Pspawnproof.games -Pspawnproof.rerun", args(), "spawnproof test, with the run's task, run whatever");
 		List<String> console = Json.strings(reruns.console(id(reply), 50), "lines");
 		assertTrue(console.stream().anyMatch(l -> l.startsWith("fake gradle ")), "the build's console is kept: " + console);
 		assertTrue(reruns.running().isEmpty());
@@ -113,10 +113,10 @@ class RerunsTest {
 		String run = keptRun(mod, false);
 		Map<String, Object> done = finished(id(reruns.start(run, List.of(), true)));
 		assertEquals("b, which didn't pass", done.get("what"));
-		assertEquals(":runClientGameTest -Pspawnproof.games -Pspawnproof.tests=b", args());
+		assertEquals(":runClientGameTest -Pspawnproof.games -Pspawnproof.tests=b -Pspawnproof.rerun", args());
 
 		finished(id(reruns.start(run, List.of("a", "b"), false)));
-		assertEquals(":runClientGameTest -Pspawnproof.games -Pspawnproof.tests=a,b", args());
+		assertEquals(":runClientGameTest -Pspawnproof.games -Pspawnproof.tests=a,b -Pspawnproof.rerun", args());
 	}
 
 	@Test

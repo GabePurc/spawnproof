@@ -124,7 +124,8 @@ final class Reruns {
 			}
 		}
 		List<String> args = new ArrayList<>(names);
-		args.addAll(List.of("--task", task));
+		// Asked for, so it runs: even if nothing has changed since these tests passed.
+		args.addAll(List.of("--task", task, "--rerun"));
 		List<String> command;
 		try {
 			command = new ArrayList<>(TestCommand.build(Path.of(dir), args));

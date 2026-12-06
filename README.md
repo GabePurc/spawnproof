@@ -28,6 +28,9 @@ faster than normal on a clock that counts drawn frames.
 - **Games that need the machine to themselves** (performance runs, recordings) can ask to run alone.
 - **Timeouts count from when the game starts.** A test game task's own Gradle `timeout` is taken over and counted from
   the moment its game starts, so waiting in line never uses it up.
+- **A game that hasn't changed isn't run again.** A test game made of exactly what last passed here (the mod, its tests,
+  Minecraft, every library, its arguments) is skipped, and says so. Change one version's code and only that version's
+  games run.
 - **A hung game is noticed, explained and stopped.** A test game that uses no processor time and writes nothing for two
   minutes has stopped making progress. Its threads are written down and its log kept before it's stopped, so the build
   fails in minutes, not hours, and says why. A slow test that keeps working is left alone, however long it takes.
@@ -129,6 +132,7 @@ In a mod's folder:
 spawnproof test                       # every test, across as many games as the queue has slots
 spawnproof test hat ride --games 3    # some tests, across 3 games
 spawnproof test --only-failures       # only what failed last time
+spawnproof test --rerun               # every test, even if nothing has changed since they passed
 ```
 
 It runs the mod's `runClientGameTest` (`--task` picks another) with the tests shared out between several games. The games
@@ -156,6 +160,7 @@ Gradle itself, in a build with the plugin:
 | --- | --- |
 | `-Pspawnproof.games=3` | Run the task's tests across 3 games; `-Pspawnproof.games` alone, as many as the queue has slots |
 | `-Pspawnproof.onlyFailures` | Only the tests that failed in this task's last test run in this checkout (and with nothing to go by, all of them) |
+| `-Pspawnproof.rerun` | Run test games even if they're exactly what last passed (see [Games that haven't changed](#games-that-havent-changed)) |
 | `-Pspawnproof.tests=hat,ride` | Passed to every test game, as are `skip`, `clock` and `graphics` ([Spawnproof for Fabric's settings](fabric/README.md#running)) |
 
 What it needs and how it goes:
@@ -168,6 +173,42 @@ What it needs and how it goes:
   run. A new checkout of a project (a worktree) goes by another checkout's times until it has its own; failures belong to
   their checkout.
 - On CI, or with the queue off, the games run without waiting their turn, as games do without Spawnproof.
+
+## Games that haven't changed
+
+A full go at a mod's tests runs every game of every build, and most of the time most of them are what they were the last
+time they passed. So before a test game starts, the plugin works out what it's made of:
+
+- everything on its classpath, by content: the mod's classes, the tests, Minecraft and every library;
+- the Java it runs on, its main class, and its JVM and program arguments;
+- the files those arguments name (an argument file, the launch settings Loom writes), and what the build sets in the
+  game's environment.
+
+If that's exactly what it was when the task last passed in this checkout, and the game's run folder stands as that pass
+left it or found it, the game isn't run:
+
+```text
+> Task :26.3:runClientGameTestRideB SKIPPED
+Spawnproof: :26.3:runClientGameTestRideB isn't run again: nothing it's made of has changed since it passed 3h 12m ago. (-Pspawnproof.rerun runs it anyway.)
+```
+
+A build that left several unrun says how many, and how long they took last time.
+
+- **Only a pass is reused.** A game that failed, hung or was stopped runs again next time, whatever it's made of. So does
+  a run of only what failed last time (`--only-failures`), which is never taken for a pass of the rest.
+- **Asking runs it**: `-Pspawnproof.rerun` on a build, `spawnproof test --rerun`, or asking to see the game
+  (`-Pspawnproof.visible`). The dashboard's "Run again" and a watched pull request's test always run.
+- **One pass is remembered for each task**, its last. Go back to code that passed last week and the game runs once more.
+- **Where a game runs is learned by running it.** In a build that empties the run folder before every game, as Loom's
+  client game tests do, the first two runs both happen: the first says where the game runs, the second how that folder
+  stands as a game starts. From the third on, an unchanged game is left unrun.
+- **What it can't see**: what a game reads from the shell the build was started in (an environment variable you set by
+  hand), and the machine itself, its graphics driver say. A pass is only ever reused on the machine it happened on.
+- A changed comment doesn't change the compiled class, so it doesn't run a game. A changed test does, and runs every game
+  of the builds it's compiled into, since one game can't be told from the next by which tests it will reach.
+
+`spawnproof config skipUnchanged false` turns this off for the machine. Nothing is skipped on CI, where the queue is off.
+Each task's last pass is kept in Spawnproof's state folder (`passes/`).
 
 ## Testing pull requests on your machine: spawnproof watch
 
@@ -310,7 +351,7 @@ spawnproof status            what's running, waiting and playing, with time left
 spawnproof pause | resume    hold new games (running ones finish) / let them start again
 spawnproof slots 3           how many test games run at once
 spawnproof display xvfb      which hidden display to use
-spawnproof config            every setting (slots, display, resolution, holdWhilePlaying, hangSeconds, ...)
+spawnproof config            every setting (slots, display, resolution, holdWhilePlaying, hangSeconds, skipUnchanged, ...)
 spawnproof run -- <command>  run any command as a queued game: it waits its turn and gets the hidden display
 spawnproof test              in a mod's folder: run its tests across games, with one set of results
 spawnproof watch | unwatch   in a mod's folder: test its pull requests' new commits here, and tell GitHub / stop

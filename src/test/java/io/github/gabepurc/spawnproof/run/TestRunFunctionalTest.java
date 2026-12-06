@@ -13,6 +13,7 @@ import io.github.gabepurc.spawnproof.client.Client;
 import io.github.gabepurc.spawnproof.cli.Main;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
+import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -289,9 +290,10 @@ class TestRunFunctionalTest {
 
 	@Test
 	void worksWithTheConfigurationCache() throws IOException {
-		runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "--configuration-cache").build();
+		// (Asked for both times: the second is what just passed, and would be left unrun.)
+		runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "--configuration-cache", "-Pspawnproof.rerun").build();
 		Files.delete(project.resolve("run/spawnproof/results.json"));
-		BuildResult again = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "--configuration-cache").build();
+		BuildResult again = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "--configuration-cache", "-Pspawnproof.rerun").build();
 		assertTrue(again.getOutput().contains("Reusing configuration cache"), again.getOutput());
 		assertEquals(2, Json.list(results(), "games").size());
 	}
@@ -357,6 +359,28 @@ class TestRunFunctionalTest {
 		BuildResult result = runner(Map.of(), "runClientGameTest").buildAndFail();
 		assertFalse(result.getOutput().contains("running the tests across"), result.getOutput());
 		assertFalse(Files.exists(project.resolve("run/games")));
+	}
+
+	@Test
+	void aTestRunThatIsWhatLastPassedIsntRunAgain() throws IOException {
+		BuildResult first = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2").build();
+		assertEquals(4, names(results()).size(), first.getOutput());
+		BuildResult again = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2").build();
+		assertEquals(TaskOutcome.SKIPPED, again.task(":runClientGameTest").getOutcome(), again.getOutput());
+		assertTrue(again.getOutput().contains("isn't run again: nothing it's made of has changed since it passed"), again.getOutput());
+		assertFalse(again.getOutput().contains("running the tests across"), "no game was started: " + again.getOutput());
+		assertEquals(4, names(results()).size(), "and the results it left are still there");
+		assertEquals(1, KeptRuns.all().size(), "one run was kept, the one that happened");
+
+		// A test starts failing for a reason that's no part of the game: the run fails, and its pass is gone.
+		runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "-PfakeFailing=b").buildAndFail();
+		BuildResult fixed = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2").build();
+		assertEquals(TaskOutcome.SUCCESS, fixed.task(":runClientGameTest").getOutcome(), "it has no pass to go by, so it runs: " + fixed.getOutput());
+
+		// A run of only what failed last time is never a pass of the whole, and is never left unrun.
+		BuildResult only = runner(Map.of(), "runClientGameTest", "-Pspawnproof.onlyFailures").build();
+		assertEquals(TaskOutcome.SUCCESS, only.task(":runClientGameTest").getOutcome(), only.getOutput());
+		assertTrue(only.getOutput().contains("Nothing failed in the last run"), only.getOutput());
 	}
 
 	@Test

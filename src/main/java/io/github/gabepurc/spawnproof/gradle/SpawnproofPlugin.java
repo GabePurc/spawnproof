@@ -78,6 +78,7 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 		Provider<String> alone = providers.gradleProperty("spawnproof.exclusive");
 		Provider<String> games = providers.gradleProperty("spawnproof.games");
 		Provider<String> onlyFailures = providers.gradleProperty("spawnproof.onlyFailures");
+		Provider<String> again = providers.gradleProperty("spawnproof.rerun");
 		Map<String, Provider<String>> passed = new LinkedHashMap<>();
 		for (String name : GAME_PROPERTIES) passed.put(name, providers.gradleProperty(name));
 		String projectName = project.getRootProject().getName();
@@ -150,6 +151,11 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 			Provider<Boolean> rerun = providers.provider(() -> flag(onlyFailures));
 			task.doFirst(new AcquireAction(service, role, exclusive, hidden.zip(hideable, (h, can) -> h && can), limit, projectName, rootDir,
 				testRun, games, rerun, mark));
+			// A test game that's exactly what last passed isn't run again, unless it's asked for: by -Pspawnproof.rerun, or
+			// by asking to see it.
+			Provider<Boolean> askedFor = providers.provider(() -> flag(again) || flag(visible));
+			task.onlyIf(new Unchanged(service, role, askedFor, rerun, rootDir, project.getProjectDir().getAbsolutePath()));
+			task.doLast(new Unchanged.Ran(service));
 			task.doLast(new TimeLimit.Stop(service));
 		});
 

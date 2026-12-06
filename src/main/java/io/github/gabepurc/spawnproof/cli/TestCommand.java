@@ -16,8 +16,10 @@ import java.util.Map;
  * daemon builds the same command for the pull requests it tests, from the options `spawnproof watch` was given.
  */
 public final class TestCommand {
-	public static final String USAGE = "test [<tests>] [--games <n>] [--only-failures] [--skip <tests>] [--clock real] [--graphics normal] "
-		+ "[--task <task>] [-- <gradle arguments>]";
+	public static final String USAGE = "test [<tests>] [--games <n>] [--only-failures] [--rerun] [--skip <tests>] [--clock real] "
+		+ "[--graphics normal] [--task <task>] [-- <gradle arguments>]";
+	/** The build's flag for running a test game even if it's exactly what last passed (the plugin's Unchanged). */
+	public static final String RERUN = "-Pspawnproof.rerun";
 
 	private TestCommand() {}
 
@@ -33,6 +35,7 @@ public final class TestCommand {
 		List<String> tests = new ArrayList<>();
 		Map<String, String> options = new LinkedHashMap<>();
 		boolean onlyFailures = false;
+		boolean rerun = false;
 		List<String> gradleArgs = new ArrayList<>();
 		for (int i = 0; i < args.size(); i++) {
 			String a = args.get(i);
@@ -42,6 +45,7 @@ public final class TestCommand {
 			}
 			switch (a) {
 				case "--only-failures" -> onlyFailures = true;
+				case "--rerun" -> rerun = true;
 				case "--games", "--skip", "--clock", "--graphics", "--task" -> {
 					if (++i >= args.size()) throw new BadOptions(USAGE);
 					options.put(a.substring(2), args.get(i));
@@ -72,6 +76,7 @@ public final class TestCommand {
 		if (options.containsKey("clock")) command.add("-Pspawnproof.clock=" + options.get("clock"));
 		if (options.containsKey("graphics")) command.add("-Pspawnproof.graphics=" + options.get("graphics"));
 		if (onlyFailures) command.add("-Pspawnproof.onlyFailures");
+		if (rerun) command.add(RERUN);
 		command.addAll(gradleArgs);
 		return command;
 	}

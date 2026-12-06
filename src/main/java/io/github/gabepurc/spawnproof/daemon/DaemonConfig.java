@@ -33,6 +33,8 @@ public final class DaemonConfig {
 	 * leaves games alone.
 	 */
 	volatile int hangSeconds = 120;
+	/** A test game that's exactly what last passed isn't run again (the plugin's Unchanged). False runs every game every time. */
+	volatile boolean skipUnchanged = true;
 	/** Where GitHub's API is: another address for GitHub Enterprise, or for the tests' stand-in. */
 	volatile String githubApi = "https://api.github.com";
 
@@ -79,13 +81,14 @@ public final class DaemonConfig {
 				case "watchSeconds" -> watchSeconds = range(value, 1, 3600);
 				case "keepRuns" -> keepRuns = range(value, 1, 1000);
 				case "hangSeconds" -> hangSeconds = range(value, 0, 24 * 60 * 60);
+				case "skipUnchanged" -> skipUnchanged = bool(value);
 				case "githubApi" -> {
 					if (!value.matches("https?://\\S+")) return "githubApi is an address, like https://api.github.com";
 					githubApi = value.replaceAll("/+$", "");
 				}
 				default -> {
 					return "unknown setting '" + key + "' (slots, display, resolution, holdWhilePlaying, idleMinutes, displayIdleMinutes, watchSeconds, "
-						+ "keepRuns, hangSeconds, githubApi)";
+						+ "keepRuns, hangSeconds, skipUnchanged, githubApi)";
 				}
 			}
 		} catch (IllegalArgumentException e) {
@@ -122,6 +125,7 @@ public final class DaemonConfig {
 		m.put("watchSeconds", watchSeconds);
 		m.put("keepRuns", keepRuns);
 		m.put("hangSeconds", hangSeconds);
+		m.put("skipUnchanged", skipUnchanged);
 		m.put("githubApi", githubApi);
 		return m;
 	}
@@ -132,6 +136,11 @@ public final class DaemonConfig {
 
 	public int keepRuns() {
 		return keepRuns;
+	}
+
+	/** Whether a test game that's exactly what last passed is left unrun. */
+	public boolean skipUnchanged() {
+		return skipUnchanged;
 	}
 
 	/** How long a test game may show no sign of life before it's taken for hung, in milliseconds; zero for never. */
