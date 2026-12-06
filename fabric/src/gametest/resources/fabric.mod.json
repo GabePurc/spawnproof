@@ -8,6 +8,7 @@
 	"entrypoints": {
 		"spawnproof": [
 			"io.github.gabepurc.spawnproof.selftest.ExampleTest",
+			"io.github.gabepurc.spawnproof.selftest.FastForwardTest",
 			"io.github.gabepurc.spawnproof.selftest.FailingTest",
 			"io.github.gabepurc.spawnproof.selftest.ThrowingTest",
 			"io.github.gabepurc.spawnproof.selftest.LeavesWorldOpenTest",

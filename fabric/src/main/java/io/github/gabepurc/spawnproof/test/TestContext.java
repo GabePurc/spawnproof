@@ -45,6 +45,28 @@ public interface TestContext {
 	/** A file for the test's own output (a trace, a table of numbers), in {@code files/<test>/}; listed with the results. */
 	Path file(String name);
 
+	/**
+	 * Waits {@code ticks} ticks with nobody watching: the game draws one frame a tick where it otherwise draws about six,
+	 * so the wait is over several times sooner. Ticks are still ticks, client and server in step, and the game's clock
+	 * moves on as far as it would have.
+	 *
+	 * <p>For a stretch where only where things end up matters: a horse crossing a field, a crop growing. Not for one whose
+	 * checks look at what's drawn between ticks, how smoothly a camera turns say: with a frame a tick, what the game does
+	 * from frame to frame isn't what it does in play. On real time ({@code spawnproof.clock=real}) it just waits.
+	 */
+	void fastForward(int ticks);
+
+	/**
+	 * The same for anything that waits: until it's closed, the game draws one frame a tick.
+	 *
+	 * <pre>{@code
+	 * try (FastForward quick = t.fastForward()) {
+	 *     game.waitFor(mc -> mc.player.getX() > 100);
+	 * }
+	 * }</pre>
+	 */
+	FastForward fastForward();
+
 	/** Starts collecting the game log's warnings and errors, until closed: to check none were logged ("moved wrongly"). */
 	LogWatch watchLog();
 }

@@ -43,7 +43,9 @@ final class Results {
 	private boolean eventsClosed;
 	private final long startedAt = System.currentTimeMillis();
 	private final long startTicks = Clock.ticks;
+	private final long startFastForwarded = Clock.fastForwardedTicks;
 	private long endTicks;
+	private long endFastForwarded;
 	private final Selection selection;
 	/** One of a test run's games: each test's results are also written on their own (writePart). */
 	private final boolean parts;
@@ -98,7 +100,7 @@ final class Results {
 		e.put("startedAt", Instant.ofEpochMilli(startedAt).toString());
 		e.put("tests", picked.stream().map(Candidate::name).toList());
 		e.put("game", game());
-		e.put("clock", Clock.FAST ? "frames" : "real");
+		e.put("clock", Clock.mode());
 		e.put("graphics", Settings.LOW_GRAPHICS ? "low" : "normal");
 		event(e);
 	}
@@ -117,7 +119,7 @@ final class Results {
 	/** How this game runs, for a test run to put in its merged results. */
 	Map<String, Object> runInfo() {
 		Map<String, Object> m = new LinkedHashMap<>();
-		m.put("clock", Clock.FAST ? "frames" : "real");
+		m.put("clock", Clock.mode());
 		m.put("clockName", Clock.name());
 		m.put("graphics", Settings.LOW_GRAPHICS ? "low" : "normal");
 		Map<String, Object> picked = new LinkedHashMap<>();
@@ -201,6 +203,7 @@ final class Results {
 		finished = true;
 		endedAt = System.currentTimeMillis();
 		endTicks = Clock.ticks;
+		endFastForwarded = Clock.fastForwardedTicks;
 		Map<String, Object> e = new TestRecord.Events("end", null).map;
 		e.put("status", status());
 		e.put("durationMs", endedAt - startedAt);
@@ -228,6 +231,11 @@ final class Results {
 	/** Client ticks while the tests ran. */
 	synchronized long ticks() {
 		return (finished ? endTicks : Clock.ticks) - startTicks;
+	}
+
+	/** How many of those ticks were fast-forwarded: drawn a frame each. */
+	synchronized long fastForwardedTicks() {
+		return (finished ? endFastForwarded : Clock.fastForwardedTicks) - startFastForwarded;
 	}
 
 	/** The run's pace: on the frame clock, how much faster than a normal game's 20. */
@@ -301,8 +309,9 @@ final class Results {
 		if (!problems.isEmpty()) m.put("problems", problems);
 		if (!notes.isEmpty()) m.put("notes", notes);
 		Map<String, Object> clock = new LinkedHashMap<>();
-		clock.put("mode", Clock.FAST ? "frames" : "real");
+		clock.put("mode", Clock.mode());
 		clock.put("ticks", ticks());
+		clock.put("fastForwardedTicks", fastForwardedTicks());
 		clock.put("ticksPerSecond", Math.round(ticksPerSecond() * 10) / 10.0);
 		m.put("clock", clock);
 		m.put("graphics", Settings.LOW_GRAPHICS ? "low" : "normal");
@@ -369,8 +378,11 @@ final class Results {
 		s.append(parts.isEmpty() ? "none" : String.join(", ", parts));
 		s.append(". ").append(plural((int) c.get("checks"), "check"));
 		if ((int) c.get("failedChecks") > 0) s.append(", ").append(c.get("failedChecks")).append(" failed");
-		s.append(". ").append(duration(durationMs())).append(String.format(Locale.ROOT, ", %s at %.0f ticks a second.", Clock.name(), ticksPerSecond()));
-		return s.toString();
+		s.append(". ").append(duration(durationMs())).append(String.format(Locale.ROOT, ", %s at %.0f ticks a second", Clock.name(), ticksPerSecond()));
+		// (A run that's all a frame a tick says so in its clock's name.)
+		long quick = fastForwardedTicks();
+		if (quick > 0 && !Settings.TICK_CLOCK) s.append(", ").append(quick).append(" of ").append(ticks()).append(" ticks fast-forwarded");
+		return s.append('.').toString();
 	}
 
 	private synchronized String report() {
@@ -396,6 +408,7 @@ final class Results {
 			out.append("## ").append(t.test.name()).append(": ").append(t.status.toUpperCase(Locale.ROOT).replace('-', ' '));
 			if (!t.status.equals(TestRecord.NOT_RUN)) {
 				out.append(" (").append(duration(t.durationMs())).append(", ").append(t.ticks).append(" ticks");
+				if (t.fastForwardedTicks > 0 && !Settings.TICK_CLOCK) out.append(", ").append(t.fastForwardedTicks).append(" of them fast-forwarded");
 				if (t.failedChecks > 0) out.append(", ").append(t.failedChecks).append(" of ").append(t.checks.size()).append(" checks failed");
 				else out.append(", ").append(plural(t.checks.size(), "check"));
 				out.append(")");

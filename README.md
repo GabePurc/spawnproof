@@ -133,6 +133,7 @@ spawnproof test                       # every test, across as many games as the 
 spawnproof test hat ride --games 3    # some tests, across 3 games
 spawnproof test --only-failures       # only what failed last time
 spawnproof test --rerun               # every test, even if nothing has changed since they passed
+spawnproof test --clock ticks         # one frame a tick for the whole run (see Spawnproof for Fabric's fast-forwarding)
 ```
 
 It runs the mod's `runClientGameTest` (`--task` picks another) with the tests shared out between several games. The games

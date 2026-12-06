@@ -97,7 +97,10 @@ Run it with Loom's `./gradlew runClientGameTest`.
 | `t.screenshot(name)` | Saved as `screenshots/<test>/<name>.png` and listed with the results |
 | `t.file(name)` | A file for the test's own output, in `files/<test>/` |
 | `t.watchLog()` | Collects the log's warnings and errors until closed, to check for ones that shouldn't be there |
+| `t.fastForward(ticks)` | Waits that many ticks with one frame drawn a tick, several times sooner ([fast-forwarding](#fast-forwarding)) |
+| `t.fastForward()` | The same for anything that waits, until it's closed |
 | `GameClock.nanos()` | The game's clock, for code that times itself between frames |
+| `GameClock.ticks()`, `GameClock.frames()` | Client ticks and drawn frames so far, to count what a stretch took |
 
 A test may also override:
 
@@ -116,7 +119,7 @@ Spawnproof reads these system properties:
 | --- | --- |
 | `spawnproof.tests` | Tests to run, by name, tag, class or mod id, comma separated; `*` matches anything. Unset: every test that runs by default |
 | `spawnproof.skip` | Tests to leave out, the same way |
-| `spawnproof.clock` | `frames` (default) or `real` |
+| `spawnproof.clock` | `frames` (default), `ticks` (the whole run [fast-forwarded](#fast-forwarding)) or `real` |
 | `spawnproof.graphics` | `low` (default) or `normal`, for screenshots people will see |
 | `spawnproof.output` | The results folder; `spawnproof/` in the game folder by default |
 
@@ -182,6 +185,36 @@ real speed while the game around it runs faster. Use `GameClock.nanos()` there, 
 frame for 2 minutes writes down what its threads are doing and stops, failing the run. So does one that's still open a
 minute after its tests ended, with the result it already has. Either way the threads are in `threads.txt` in the results
 folder, kept with the run, as well as on the console.
+
+### Fast-forwarding
+
+Those 5.9 frames a tick are there so that what's drawn between ticks is what it would be in play, which a test of how a
+camera moves needs. A stretch that only waits pays for them with nobody watching. A test can say so:
+
+```java
+t.section("Across the field");
+t.fastForward(400);                          // 20 s of the game, a frame a tick
+t.check("reached the far fence", ...);
+
+try (FastForward quick = t.fastForward()) {  // or anything that waits
+	game.waitFor(mc -> mc.player.getX() > 100);
+}
+```
+
+While a test fast-forwards, each frame counts as a whole tick, so the game draws one frame a tick. Ticks are still ticks:
+the client and the server keep step, the same number are counted, and the game's clock and the world's own time move on
+as far as they would have. Only the frames between them go. In Spawnproof's own test, in a small world, the same 200
+ticks went by 3.4 times as fast; how much a test gains depends on how much of a tick's cost is its frames.
+
+What it isn't for: a stretch whose checks look between ticks. With a frame a tick, a camera that eases each frame, or
+anything else a mod does by the frame, is doing what it would at 20 frames a second, not what it does in play. So the
+default doesn't change, and a test that doesn't ask is drawn as before.
+
+`-Dspawnproof.clock=ticks` fast-forwards a whole run: for a suite with nothing that looks between ticks, and to see what
+a suite would gain and which of its tests notice. Each test's results say how many of its ticks were fast-forwarded
+(`fastForwardedTicks`), and the run's last line adds them up, so a number that moved can be told from a clock that
+changed. A fast-forward a test leaves open ends with the test. On real time there's nothing to fast-forward, and it
+just waits.
 
 ## Building
 

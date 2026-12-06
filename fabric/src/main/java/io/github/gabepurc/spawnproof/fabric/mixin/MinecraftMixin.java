@@ -22,6 +22,6 @@ abstract class MinecraftMixin {
 
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void spawnproof$tick(CallbackInfo ci) {
-		Clock.ticks++;
+		Clock.tick();
 	}
 }

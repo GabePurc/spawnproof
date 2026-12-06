@@ -14,7 +14,8 @@ import java.util.Locale;
  * <li>{@code spawnproof.tests}: the tests to run, by name or tag, comma separated ({@code *} matches anything). Unset: every
  * test that runs by default.
  * <li>{@code spawnproof.skip}: tests to leave out, the same way.
- * <li>{@code spawnproof.clock}: {@code frames} (default: the game runs as fast as it draws) or {@code real}.
+ * <li>{@code spawnproof.clock}: {@code frames} (default: the game runs as fast as it draws, about six frames a tick),
+ * {@code ticks} (as fast as it draws one frame a tick: for a run with nothing that looks between ticks) or {@code real}.
  * <li>{@code spawnproof.graphics}: {@code low} (default: the lowest settings) or {@code normal} (for screenshots people see).
  * <li>{@code spawnproof.output}: the results folder; {@code spawnproof/} in the game's folder by default. A test run gives
  * each of its games a folder of its own ({@code SPAWNPROOF_OUTPUT}), which comes first.
@@ -23,7 +24,10 @@ import java.util.Locale;
 public final class Settings {
 	/** A client game test run: Fabric's own switch, set by Loom's client game test runs. Nothing here acts without it. */
 	public static final boolean TEST_RUN = System.getProperty("fabric.client.gametest") != null;
-	public static final boolean FAST_CLOCK = !choice("spawnproof.clock", "frames", "real").equals("real");
+	private static final String CLOCK = choice("spawnproof.clock", "frames", "ticks", "real");
+	public static final boolean FAST_CLOCK = !CLOCK.equals("real");
+	/** The whole run draws one frame a tick, as a test does for a stretch when it fast-forwards. */
+	public static final boolean TICK_CLOCK = CLOCK.equals("ticks");
 	public static final boolean LOW_GRAPHICS = !choice("spawnproof.graphics", "low", "normal").equals("normal");
 
 	private Settings() {}
@@ -53,13 +57,11 @@ public final class Settings {
 		return out;
 	}
 
-	private static String choice(String property, String byDefault, String other) {
+	private static String choice(String property, String byDefault, String... others) {
 		String value = System.getProperty(property, byDefault).trim().toLowerCase(Locale.ROOT);
-		if (value.isEmpty()) return byDefault;
-		if (!value.equals(byDefault) && !value.equals(other)) {
-			System.out.println("[spawnproof] " + property + " is " + byDefault + " or " + other + ", not '" + value + "': using " + byDefault);
-			return byDefault;
-		}
-		return value;
+		if (value.isEmpty() || value.equals(byDefault) || List.of(others).contains(value)) return value.isEmpty() ? byDefault : value;
+		System.out.println("[spawnproof] " + property + " is " + byDefault + (others.length > 1 ? ", " + String.join(", ", List.of(others).subList(0, others.length - 1)) : "")
+			+ " or " + others[others.length - 1] + ", not '" + value + "': using " + byDefault);
+		return byDefault;
 	}
 }

@@ -47,7 +47,8 @@ public final class Main {
 		      --only-failures      rerun only the tests that failed last time
 		      --rerun              run them even if nothing has changed since they passed
 		      --skip <tests>       tests to leave out
-		      --clock real         run at normal speed (default: as fast as the games draw)
+		      --clock ticks|real   one frame a tick, or normal speed (default: as fast as the games draw, six frames
+		                           a tick)
 		      --graphics normal    normal settings, for screenshots people will see
 		      --task <task>        the game task (default: runClientGameTest)
 		  watch [<test options>] In a mod's folder: test each new commit on its GitHub pull requests on this machine, with

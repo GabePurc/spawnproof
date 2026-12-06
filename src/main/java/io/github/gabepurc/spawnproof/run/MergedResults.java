@@ -162,6 +162,13 @@ public final class MergedResults {
 		return c;
 	}
 
+	/** How many of the tests' ticks they fast-forwarded, a frame each: each test's results say its own. */
+	private long fastForwardedTicks() {
+		long ticks = 0;
+		for (Part p : parts) ticks += Json.num(p.result(), "fastForwardedTicks", 0);
+		return ticks;
+	}
+
 	/** The games' pace: their ticks over the time their tests took. */
 	private long ticks() {
 		long ticks = 0;
@@ -218,6 +225,7 @@ public final class MergedResults {
 		Map<String, Object> clock = new LinkedHashMap<>();
 		clock.put("mode", run.getOrDefault("clock", null));
 		clock.put("ticks", ticks());
+		if (fastForwardedTicks() > 0) clock.put("fastForwardedTicks", fastForwardedTicks());
 		clock.put("ticksPerSecond", Math.round(ticksPerSecond() * 10) / 10.0);
 		m.put("clock", clock);
 		m.put("graphics", run.getOrDefault("graphics", null));
@@ -250,6 +258,10 @@ public final class MergedResults {
 		s.append(played == 1 ? " in 1 game" : " across " + played + " games");
 		String clockName = Json.str(run, "clockName");
 		if (clockName != null && ticks() > 0) s.append(String.format(Locale.ROOT, ", %s at %.0f ticks a second", clockName, ticksPerSecond()));
+		// (A run that's all a frame a tick says so in its clock's name.)
+		if (fastForwardedTicks() > 0 && !"ticks".equals(Json.str(run, "clock"))) {
+			s.append(", ").append(fastForwardedTicks()).append(" of ").append(ticks()).append(" ticks fast-forwarded");
+		}
 		return s.append('.').toString();
 	}
 

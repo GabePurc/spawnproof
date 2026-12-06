@@ -139,6 +139,8 @@ public final class Runner implements FabricClientGameTest {
 		} catch (Throwable e) {
 			record.error(e);
 		}
+		// A fast-forward the test left open ends here: the next test is drawn as it expects.
+		Clock.endFastForwards();
 		String blocked = cleanUp(game, record);
 		r.end(record);
 		say(record.test.name() + ": " + record.status + " (" + Results.duration(record.durationMs()) + ", " + record.ticks + " ticks)");
