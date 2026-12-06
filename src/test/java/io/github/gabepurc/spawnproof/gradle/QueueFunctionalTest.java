@@ -9,6 +9,7 @@ import io.github.gabepurc.spawnproof.cli.Main;
 import io.github.gabepurc.spawnproof.client.Client;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
+import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -230,9 +231,10 @@ class QueueFunctionalTest {
 	@Test
 	void worksWithTheConfigurationCache() throws Exception {
 		Path a = project("mod-a", true);
-		runner(a, Map.of(), "runClientGameTest", "--configuration-cache").build();
+		// (Asked for both times: the second is what just passed, and would be left unrun.)
+		runner(a, Map.of(), "runClientGameTest", "--configuration-cache", "-Pspawnproof.rerun").build();
 		Files.delete(a.resolve("ran.txt"));
-		BuildResult again = runner(a, Map.of(), "runClientGameTest", "--configuration-cache").build();
+		BuildResult again = runner(a, Map.of(), "runClientGameTest", "--configuration-cache", "-Pspawnproof.rerun").build();
 		assertTrue(again.getOutput().contains("Reusing configuration cache"), again.getOutput());
 		assertTrue(Files.exists(a.resolve("ran.txt")));
 		assertEquals(2, history(2).size(), "both runs queued");
@@ -255,6 +257,112 @@ class QueueFunctionalTest {
 		holder.join();
 		assertTrue(result.getOutput().contains("next in line"), result.getOutput());
 		assertTrue(Files.exists(a.resolve("ran.txt")), "the game ran to the end");
+	}
+
+	/** A stand-in game that leaves a report in the folder it runs in, and fails while there's a file called broken there. */
+	private static void gameWithAReport(Path project, String more) throws IOException {
+		Files.writeString(project.resolve("src/main/java/FakeGame.java"), String.join("\n",
+			"import java.nio.file.*;",
+			"public class FakeGame {",
+			"\tpublic static void main(String[] args) throws Exception {",
+			"\t\tif (Files.exists(Path.of(\"broken\"))) System.exit(1);",
+			"\t\t" + more,
+			"\t\tFiles.writeString(Path.of(\"report.txt\"), \"every test passed\");",
+			"\t\tFiles.writeString(Path.of(args[0]), \"ran\");",
+			"\t}",
+			"}",
+			""));
+	}
+
+	private static TaskOutcome game(BuildResult build) {
+		return build.task(":runClientGameTest").getOutcome();
+	}
+
+	@Test
+	void aGameThatIsWhatLastPassedIsntRunAgainUntilSomethingItsMadeOfChanges() throws Exception {
+		Path a = project("mod-a", true, 0, "");
+		gameWithAReport(a, "");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()));
+		Files.delete(a.resolve("ran.txt"));
+
+		BuildResult again = runner(a, Map.of(), "runClientGameTest").build();
+		assertEquals(TaskOutcome.SKIPPED, game(again), again.getOutput());
+		assertTrue(again.getOutput().contains("Spawnproof: :runClientGameTest isn't run again: nothing it's made of has changed since it passed"),
+			again.getOutput());
+		assertTrue(again.getOutput().contains("(-Pspawnproof.rerun runs it anyway.)"), "and how to run it all the same: " + again.getOutput());
+		assertFalse(Files.exists(a.resolve("ran.txt")), "no game ran");
+
+		// Asked for, it runs; so does a game someone asked to see.
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest", "-Pspawnproof.rerun").build()));
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest", "-Pspawnproof.visible").build()));
+
+		// The game's own code changes, though not what it does: it's no longer what passed.
+		gameWithAReport(a, "System.out.println(\"a new line of the mod\");");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "what it's made of changed");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()), "and that's what passed now");
+
+		// So does an argument, which here picks the game's tests.
+		Files.writeString(a.resolve("build.gradle"), Files.readString(a.resolve("build.gradle"))
+			+ "\ntasks.named('runClientGameTest') { systemProperty 'tests', findProperty('tests') ?: '' }\n");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()), "other tests were asked for");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()));
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "every test again isn't what last passed");
+		assertEquals(6, history(6).size(), "six games ran, and three didn't");
+	}
+
+	@Test
+	void aGameThatFailedRunsAgainThoughItsWhatOncePassed() throws Exception {
+		Path a = project("mod-a", true, 0, "");
+		gameWithAReport(a, "");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()));
+		// It fails for a reason that's no part of what it's made of: a flaky test, a full disk.
+		Files.writeString(a.resolve("broken"), "");
+		assertEquals(TaskOutcome.FAILED, game(runner(a, Map.of(), "runClientGameTest", "-Pspawnproof.rerun").buildAndFail()));
+		Files.delete(a.resolve("broken"));
+		BuildResult after = runner(a, Map.of(), "runClientGameTest").build();
+		assertEquals(TaskOutcome.SUCCESS, game(after), "its last run failed, so it has no pass to go by: " + after.getOutput());
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()), "until it passes again");
+	}
+
+	@Test
+	void turnedOffForTheMachineEveryGameRuns() throws Exception {
+		Files.writeString(home.resolve("config/config.properties"), "slots=1\ndisplay=none\nskipUnchanged=false\n");
+		Path a = project("mod-a", true, 0, "");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()));
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()));
+	}
+
+	@Test
+	void aRunFolderThatIsntAsThePassLeftItMeansTheGameRuns() throws Exception {
+		Path a = project("mod-a", true, 0, "\tworkingDir = file('run')\n\tdoFirst { file('run').mkdirs() }");
+		gameWithAReport(a, "");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()));
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()), "its folder is as it left it");
+		assertTrue(Files.exists(a.resolve("run/report.txt")), "with the report the build may go on to read");
+
+		Files.delete(a.resolve("run/report.txt"));
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "the report is gone, so there's nothing to reuse");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()));
+
+		// Someone changes a setting the game reads from its folder.
+		Files.writeString(a.resolve("run/options.txt"), "fov:90\n");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "the game would start from somewhere else");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()));
+	}
+
+	@Test
+	void aBuildThatClearsTheRunFolderFirstIsLeftUnrunOnceThatsKnown() throws Exception {
+		// As Loom's client game tests do: the folder is emptied before every game, so it's never as the last one left it.
+		Path a = project("mod-a", true, 0, "\tworkingDir = file('run')\n\tdependsOn 'clearRun'\n\tdoFirst { file('run').mkdirs() }");
+		Files.writeString(a.resolve("build.gradle"), Files.readString(a.resolve("build.gradle")) + "\ntasks.register('clearRun', Delete) { delete file('run') }\n");
+		gameWithAReport(a, "");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "the first run says where the game runs");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "the second, how that folder stands as a game starts");
+		BuildResult third = runner(a, Map.of(), "runClientGameTest").build();
+		assertEquals(TaskOutcome.SKIPPED, game(third), "and the third would start just where the second did: " + third.getOutput());
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()));
+		Files.writeString(a.resolve("broken"), "");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()), "nothing the game is made of, or starts from, changed");
 	}
 
 	/** What {@code spawnproof status} prints. */

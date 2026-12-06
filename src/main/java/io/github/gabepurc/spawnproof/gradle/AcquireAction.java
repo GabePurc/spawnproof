@@ -53,6 +53,7 @@ final class AcquireAction implements Action<Task> {
 		if (testRun.get() && task instanceof JavaExec exec) {
 			if (exec.getJavaLauncher().getOrNull() instanceof TestRunLauncher) {
 				startTestRun(task, exec, role);
+				service.get().runsIn(task.getPath(), () -> exec.getWorkingDir().toPath());
 				return;
 			}
 			task.getLogger().warn("Spawnproof: {} runs its tests in one game: {}", task.getPath(), TestRunLauncher.whyNot());
@@ -97,6 +98,8 @@ final class AcquireAction implements Action<Task> {
 
 	/** A test game is watched for signs of life from here until its task is done. Not a game someone is playing. */
 	private void watch(Task task, String role) {
+		// (And this is where it starts, for what's written down if it passes: see Unchanged.)
+		if (task instanceof JavaExec exec) service.get().runsIn(task.getPath(), () -> exec.getWorkingDir().toPath());
 		String marked = mark.getOrNull();
 		if (!Rules.TEST.equals(role) || marked == null) return;
 		Map<String, Object> who = new LinkedHashMap<>();

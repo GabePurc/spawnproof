@@ -45,6 +45,7 @@ public final class Main {
 		                         runs, with one set of results
 		      --games <n>          how many games (default: the queue's game slots)
 		      --only-failures      rerun only the tests that failed last time
+		      --rerun              run them even if nothing has changed since they passed
 		      --skip <tests>       tests to leave out
 		      --clock real         run at normal speed (default: as fast as the games draw)
 		      --graphics normal    normal settings, for screenshots people will see

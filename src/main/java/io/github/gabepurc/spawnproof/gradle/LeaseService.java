@@ -8,7 +8,9 @@ import io.github.gabepurc.spawnproof.run.Hangs;
 import io.github.gabepurc.spawnproof.run.KeptRuns;
 import org.gradle.api.GradleException;
 import org.gradle.api.Task;
+import io.github.gabepurc.spawnproof.client.Text;
 import org.gradle.api.logging.Logger;
+import org.gradle.api.logging.Logging;
 import org.gradle.api.logging.StandardOutputListener;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.services.BuildService;
@@ -16,6 +18,9 @@ import org.gradle.api.services.BuildServiceParameters;
 import org.gradle.tooling.events.FinishEvent;
 import org.gradle.tooling.events.OperationCompletionListener;
 import org.gradle.tooling.events.task.TaskFinishEvent;
+import org.gradle.tooling.events.task.TaskOperationResult;
+import org.gradle.tooling.events.task.TaskSkippedResult;
+import org.gradle.tooling.events.task.TaskSuccessResult;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -29,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -48,6 +54,20 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 	private record Keep(Supplier<Path> results, Map<String, Object> who, long startedAt) {}
 	private final TimeLimit timeLimit = new TimeLimit();
 	private final Map<String, Watched> watched = new ConcurrentHashMap<>();
+	private final Fingerprint.Hashes hashes = new Fingerprint.Hashes();
+	private final Map<String, Trying> trying = new ConcurrentHashMap<>();
+	private final AtomicInteger notRun = new AtomicInteger();
+	private final AtomicLong notRunTookMs = new AtomicLong();
+
+	/**
+	 * A test game that's running, or about to: what it's made of (Fingerprint), to write down as its last pass if it
+	 * passes; null for a run that leaves no pass, whichever way it goes. {@code runFolder} says where it runs, and isn't asked until it has: a task may only learn that as it runs.
+	 * {@code madeOf} works out what it's made of afresh, and {@code inputsAfter} is what that came to once it had run.
+	 * {@code before} is how {@code beforeFolder},
+	 * where it ran last time, stood as this run began; both null on a first run.
+	 */
+	private record Trying(String inputs, Supplier<String> madeOf, String inputsAfter, String rootDir, String projectDir, long startedAt,
+		Supplier<Path> runFolder, String beforeFolder, String before) {}
 
 	/** A game being watched for signs of life, and what has to be undone when its task is done. */
 	private record Watched(HangWatch watch, Task task, Console console) {}
@@ -118,6 +138,68 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 			}
 			return null;
 		}
+	}
+
+	/** Files' content hashes, read once for all of this build's games. */
+	Fingerprint.Hashes hashes() {
+		return hashes;
+	}
+
+	/** A test game has to run (Unchanged): what it's made of, and how its run folder stands, are kept until it's known how it went. */
+	void running(String path, String inputs, Supplier<String> madeOf, String rootDir, String projectDir, String beforeFolder, String before) {
+		trying.put(path, new Trying(inputs, madeOf, null, rootDir, projectDir, System.currentTimeMillis(), null, beforeFolder, before));
+	}
+
+	/**
+	 * The game has run and passed. What it's made of is worked out again here, on the task's own thread while the task can
+	 * still be asked: it's the same, unless the game wrote a file one of its arguments names.
+	 */
+	void ran(String path) {
+		trying.computeIfPresent(path, (p, t) -> {
+			String after = null;
+			try {
+				if (t.madeOf() != null) after = t.madeOf().get();
+			} catch (RuntimeException e) {
+				// Not known, then: only what it was made of as it started counts.
+			}
+			return new Trying(t.inputs(), t.madeOf(), after, t.rootDir(), t.projectDir(), t.startedAt(), t.runFolder(), t.beforeFolder(), t.before());
+		});
+	}
+
+	/** The game is starting now, and this is how to ask where it ran once it has. */
+	void runsIn(String path, Supplier<Path> runFolder) {
+		trying.computeIfPresent(path, (p, t) -> new Trying(t.inputs(), t.madeOf(), null, t.rootDir(), t.projectDir(), System.currentTimeMillis(),
+			runFolder, t.beforeFolder(), t.before()));
+	}
+
+	/** A test game wasn't run again, being what last passed: counted, for the build to say at its end. */
+	void notRun(String path, long tookMs) {
+		trying.remove(path);
+		notRun.incrementAndGet();
+		notRunTookMs.addAndGet(tookMs);
+	}
+
+	/**
+	 * A test game's task is done. One that passed has what it was made of written down as its last pass, with its run
+	 * folder as it left it; one that failed loses the pass it had, so nothing skips it next time. A task that didn't run
+	 * after all (the build's own condition said no) changes nothing.
+	 */
+	private void passedOrNot(String path, Trying tried, TaskOperationResult result) {
+		if (result instanceof TaskSkippedResult) return;
+		// (A run of only some of the tests, which leaves no pass: see Unchanged.)
+		if (tried.inputs() == null && result instanceof TaskSuccessResult) return;
+		String folder = tried.runFolder() == null ? null : tried.runFolder().get().toAbsolutePath().toString();
+		String after = folder == null || tried.inputs() == null || !(result instanceof TaskSuccessResult) ? null
+			: Fingerprint.runFolder(Path.of(folder), Path.of(tried.projectDir()), Path.of(tried.rootDir()), hashes);
+		if (after == null) {
+			Passes.failed(tried.rootDir(), path, folder);
+			return;
+		}
+		// How the folder stood as the game began only counts if that was the folder it then ran in.
+		String before = folder.equals(tried.beforeFolder()) ? tried.before() : null;
+		long now = System.currentTimeMillis();
+		Passes.save(tried.rootDir(), path,
+			new Passes.Pass(tried.inputs(), tried.inputsAfter(), folder, before, after, now, now - tried.startedAt()));
 	}
 
 	/**
@@ -210,6 +292,8 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 			if (lease != null) lease.close();
 			Keep keep = toKeep.remove(path);
 			if (keep != null) keep(keep);
+			Trying tried = trying.remove(path);
+			if (tried != null) passedOrNot(path, tried, finished.getResult());
 		}
 	}
 
@@ -237,5 +321,12 @@ public abstract class LeaseService implements BuildService<BuildServiceParameter
 		watched.clear();
 		leases.values().forEach(Client.Lease::close);
 		leases.clear();
+		// (One game said so itself; a build that left many unrun adds them up.)
+		int games = notRun.getAndSet(0);
+		long took = notRunTookMs.getAndSet(0);
+		if (games > 1) {
+			Logging.getLogger(LeaseService.class).lifecycle("Spawnproof: {} test games weren't run again, unchanged since they passed. "
+				+ "Last time they took {} between them.", games, Text.duration(took));
+		}
 	}
 }
