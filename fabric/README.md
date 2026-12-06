@@ -7,12 +7,12 @@ frames, not real time.
 Worlds, input, waiting for ticks and screenshots come from [its game API](#the-game-api), which is Fabric API's client
 game test framework under Spawnproof's own name. Spawnproof adds what a test suite needs around them.
 
-Version 0.4. Minecraft 26.3 on Fabric for now.
+Version 0.5. Minecraft 26.3 on Fabric for now.
 
-> This page describes Spawnproof as it is on `main`, which isn't released yet. The released 0.4.0 ran inside Fabric's own
+> This page describes Spawnproof as it is on `main`, which isn't released yet. The released 0.5.0 ran inside Fabric's own
 > client game tests, with Fabric's types and a different set-up: see
-> [its README](https://github.com/GabePurc/spawnproof/blob/v0.4.0/fabric/README.md), and
-> [moving from 0.4.0](#moving-from-040) for what changes.
+> [its README](https://github.com/GabePurc/spawnproof/blob/v0.5.0/fabric/README.md), and
+> [moving from 0.5.0](#moving-from-050) for what changes.
 
 ## What it does
 
@@ -68,7 +68,7 @@ tasks.named('runClientGameTest') {
 }
 
 dependencies {
-	gametestImplementation 'io.github.gabepurc:spawnproof-fabric:0.5.0-SNAPSHOT'
+	gametestImplementation 'io.github.gabepurc:spawnproof-fabric:0.6.0-SNAPSHOT'
 }
 ```
 
@@ -79,7 +79,7 @@ A game started for Fabric's own client game tests (`-Dfabric.client.gametest`) w
 starts and says why. Fabric's framework would find none of them and end as if all was well.
 
 Until that version is released, run `./gradlew :fabric:publishToMavenLocal` in a clone of this repository, then depend on
-`0.5.0-SNAPSHOT` from Maven Local:
+`0.6.0-SNAPSHOT` from Maven Local:
 
 ```groovy
 repositories {
@@ -170,7 +170,7 @@ the game and no `TestContext`, and fails by throwing.
 A screenshot check that saves a missing template image needs to know where the test mod's resources are:
 `-Dspawnproof.gametest.testModResourcesPath=<the folder>`.
 
-### Moving from 0.4.0
+### Moving from 0.5.0
 
 - Imports change from `net.fabricmc.fabric.api.client.gametest.v1` to `io.github.gabepurc.spawnproof.game`. Nothing else
   in a test does.
