@@ -19,8 +19,9 @@ val fabricApiVersion = "0.162.0+26.3"
 dependencies {
 	minecraft("com.mojang:minecraft:$minecraftVersion")
 	implementation("net.fabricmc:fabric-loader:$loaderVersion")
-	// What the runner builds on. A test mod brings its own Fabric API, so it isn't a dependency of the published jar.
-	compileOnly(fabricApi.module("fabric-client-gametest-api-v1", fabricApiVersion))
+	// The one thing the game API asks of Fabric API: sending a message between the client and its server. A test mod
+	// brings its own Fabric API, so it isn't a dependency of the published jar.
+	compileOnly(fabricApi.module("fabric-networking-api-v1", fabricApiVersion))
 	localRuntime("net.fabricmc.fabric-api:fabric-api:$fabricApiVersion")
 	compileOnly("org.lwjgl:lwjgl-sdl:3.4.3") // (The game brings it at run time.)
 
@@ -43,10 +44,12 @@ java {
 	withJavadocJar()
 }
 
-// Maven Central wants javadoc with every jar. It covers the test API, the part mods write against, so IDEs show its
-// comments; the rest is internal.
+// Maven Central wants javadoc with every jar. It covers the test API and the game API, the parts mods write against, so
+// IDEs show their comments; the rest is internal.
 tasks.javadoc {
 	include("io/github/gabepurc/spawnproof/test/**")
+	include("io/github/gabepurc/spawnproof/game/**")
+	exclude("io/github/gabepurc/spawnproof/game/impl/**", "io/github/gabepurc/spawnproof/game/mixin/**")
 	(options as StandardJavadocDocletOptions).addStringOption("Xdoclint:none", "-quiet")
 }
 
@@ -63,22 +66,34 @@ tasks.processResources {
 
 // Spawnproof's own tests of the runner: a test mod (src/gametest) with tests that pass, fail and throw on purpose, run in a
 // real game by ./gradlew :fabric:runClientGameTest. Its results land in build/run/clientGameTest/spawnproof/.
+// Loom makes the test mod's source set; the run is ours, since Fabric's own client game tests stay off.
 fabricApi {
 	configureTests {
 		createSourceSet = true
 		modId = "spawnproof-selftest"
 		enableGameTests = false
-		enableClientGameTests = true
-		eula = true
+		enableClientGameTests = false
 	}
 }
-loom.runs.matching { it.name == "clientGameTest" }.configureEach { runDir("build/run/clientGameTest") }
+val gameFolder = layout.projectDirectory.dir("build/run/clientGameTest").asFile
+loom.runs.register("clientGameTest") {
+	client()
+	source(sourceSets["gametest"])
+	property("spawnproof.gametest", "true")
+	runDir("build/run/clientGameTest")
+}
 // -Pspawnproof.tests=selftest-failing and the like reach the game.
 val gameProperties = listOf("spawnproof.tests", "spawnproof.skip", "spawnproof.clock", "spawnproof.graphics")
 	.mapNotNull { name -> providers.gradleProperty(name).orNull?.let { name to it } }
 tasks.matching { it.name == "runClientGameTest" }.configureEach {
 	val exec = this as JavaExec
 	gameProperties.forEach { (name, value) -> exec.systemProperty(name, value) }
+	// A test game starts in an empty folder, as Loom's own client game test runs do: the options and worlds the last run
+	// left would otherwise be where this one starts from.
+	doFirst {
+		gameFolder.deleteRecursively()
+		gameFolder.mkdirs()
+	}
 }
 
 // io.github.gabepurc:spawnproof-fabric, released to Maven Central by the release workflow. publishToMavenLocal puts a
@@ -98,6 +113,11 @@ publishing {
 					license {
 						name = "MIT License"
 						url = "https://github.com/GabePurc/spawnproof/blob/main/LICENSE"
+					}
+					// The game API (io.github.gabepurc.spawnproof.game), which is from Fabric API.
+					license {
+						name = "Apache License, Version 2.0"
+						url = "https://www.apache.org/licenses/LICENSE-2.0"
 					}
 				}
 				developers {

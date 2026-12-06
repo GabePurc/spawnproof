@@ -4,7 +4,10 @@ Test infrastructure for Minecraft mods, growing into a test framework (roadmap: 
 
 - a machine-wide queue and hidden display for test games: the daemon, the Gradle plugin and the `spawnproof` command, in
   `src/`, with the daemon's testing of watched repos' pull requests in its `watch` package;
-- Spawnproof for Fabric, the test API and runner a mod's client game tests are written with, in `fabric/`.
+- Spawnproof for Fabric, the test API and runner a mod's client game tests are written with, in `fabric/`. The game API
+  tests reach through it (`fabric/src/main/java/.../spawnproof/game`) is a port of Fabric API's client game test framework
+  that came by way of Horsing Around. Its files are Apache-2.0: keep their headers. The `//?` comments in them are
+  Stonecutter conditions for other loaders and versions, kept for the later steps of #42.
 - the dashboard app, in `dashboard/`: a Tauri app (Rust, with a plain HTML and JavaScript window in `ui/`) that's a client
   of the daemon's socket, like the command. It stays in the system tray when its window closes, and puts a notice on the
   desktop when tests fail.
@@ -29,7 +32,7 @@ The README says what each does for its users. `fabric/README.md` covers the test
 - `./gradlew build` builds both halves and runs the unit tests and the plugin's functional tests. The functional tests
   start real daemons and Gradle builds in temporary folders (`SPAWNPROOF_HOME`), apart from the machine's own queue.
 - `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game.
-  `-Pspawnproof.tests=selftest-failing,plain-fabric` runs the tests that fail, throw and leave a world open on purpose,
+  `-Pspawnproof.tests=selftest-failing,plain` runs the tests that fail, throw and leave a world open on purpose,
   and `-Pspawnproof.tests=selftest-hanging` one that freezes the game on purpose: with `hangSeconds=20` in a trial
   home's `config/config.properties`, the hang watch stops it in half a minute and keeps what it was doing in
   `state/hangs/`.

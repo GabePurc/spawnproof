@@ -1,27 +1,29 @@
 package io.github.gabepurc.spawnproof.fabric;
 
+import io.github.gabepurc.spawnproof.game.ClientGameTest;
+import io.github.gabepurc.spawnproof.game.context.ClientGameTestContext;
 import io.github.gabepurc.spawnproof.test.Names;
 import io.github.gabepurc.spawnproof.test.SpawnproofTest;
 import io.github.gabepurc.spawnproof.test.TestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
-import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 /**
- * A test the runner found: one of Spawnproof's ({@code "spawnproof"} entrypoints) or a plain Fabric client game test
- * ({@code "fabric-client-gametest"}), which runs as it is, only with a test of its own around it.
+ * A test the runner found, listed under the {@code "spawnproof"} entrypoint of a mod's fabric.mod.json: one written for
+ * Spawnproof ({@link SpawnproofTest}), or a plain one that's given only the game ({@link ClientGameTest}), which runs as it
+ * is with a test of its own around it.
  */
 record Candidate(String name, Set<String> tags, boolean runByDefault, String mod, String className, Kind kind, Object instance) {
+	static final String LISTED_UNDER = "spawnproof";
+
 	enum Kind {
-		SPAWNPROOF, FABRIC;
+		SPAWNPROOF, PLAIN;
 
 		String label() {
 			return name().toLowerCase(Locale.ROOT);
@@ -30,54 +32,53 @@ record Candidate(String name, Set<String> tags, boolean runByDefault, String mod
 
 	void run(ClientGameTestContext game, TestContext t) throws Exception {
 		if (instance instanceof SpawnproofTest test) test.run(t);
-		else if (instance instanceof FabricClientGameTest test) test.runTest(game);
-		else throw new IllegalStateException("couldn't make the test " + className + " (see the cause)", (Throwable) instance);
+		else if (instance instanceof ClientGameTest test) test.runTest(game);
+		else if (instance instanceof Throwable e) throw new IllegalStateException("couldn't make the test " + className + " (see the cause)", e);
+		else throw new IllegalStateException(className + " is listed as a test in fabric.mod.json, but it's neither a SpawnproofTest nor a ClientGameTest");
 	}
 
-	/** A test whose class couldn't be made (misspelt in fabric.mod.json, or its constructor threw): it runs as an error. */
-	private static Candidate broken(EntrypointContainer<?> c, String mod, Kind kind, RuntimeException e) {
+	/** A class that's listed but isn't a test that can run: {@code what} is what it is instead, or why it couldn't be made. */
+	private static Candidate broken(EntrypointContainer<?> c, String mod, Object what) {
 		String className = c.getDefinition();
 		String simple = className.substring(className.lastIndexOf('.') + 1);
 		String name = simple.isEmpty() ? className : Names.of(simple);
-		return new Candidate(name, Set.of(), true, mod, className, kind, e);
+		return new Candidate(name, Set.of(), true, mod, className, Kind.SPAWNPROOF, what);
+	}
+
+	/** Every test, in the order Fabric lists them (a mod's in the order its fabric.mod.json gives). */
+	static List<Candidate> findAll() {
+		List<Candidate> out = new ArrayList<>();
+		for (EntrypointContainer<Object> c : FabricLoader.getInstance().getEntrypointContainers(LISTED_UNDER, Object.class)) {
+			String mod = c.getProvider().getMetadata().getId();
+			Object made;
+			try {
+				made = c.getEntrypoint();
+			} catch (RuntimeException e) {
+				// (Misspelt in fabric.mod.json, or its constructor threw: it runs as an error.)
+				out.add(broken(c, mod, e));
+				continue;
+			}
+			if (made instanceof SpawnproofTest test) {
+				Set<String> tags = new LinkedHashSet<>();
+				for (String tag : test.tags()) tags.add(tag.toLowerCase(Locale.ROOT));
+				out.add(new Candidate(test.name().toLowerCase(Locale.ROOT), tags, test.runByDefault(), mod, test.getClass().getName(), Kind.SPAWNPROOF, test));
+			} else if (made instanceof ClientGameTest) {
+				out.add(new Candidate(Names.of(made.getClass()), Set.of(), true, mod, made.getClass().getName(), Kind.PLAIN, made));
+			} else {
+				out.add(broken(c, mod, made));
+			}
+		}
+		return out;
 	}
 
 	/**
-	 * Every test, Spawnproof's first, each kind in the order Fabric lists them (a mod's in the order its fabric.mod.json
-	 * gives). {@code modFilter} is Fabric's filter ({@code fabric.client.gametest.modid}), if one was given.
+	 * The classes mods list for Fabric's own client game tests ({@code "fabric-client-gametest"}). Spawnproof ran those once,
+	 * and doesn't now, so a run says which ones it left out.
 	 */
-	static List<Candidate> findAll(String modFilter) {
-		Set<String> mods = new LinkedHashSet<>();
-		if (modFilter != null) {
-			Arrays.stream(modFilter.split(",")).map(String::trim).filter(s -> !s.isEmpty()).forEach(mods::add);
-		}
-		FabricLoader loader = FabricLoader.getInstance();
-		List<Candidate> out = new ArrayList<>();
-		for (EntrypointContainer<SpawnproofTest> c : loader.getEntrypointContainers("spawnproof", SpawnproofTest.class)) {
-			String mod = c.getProvider().getMetadata().getId();
-			if (!mods.isEmpty() && !mods.contains(mod)) continue;
-			SpawnproofTest test;
-			try {
-				test = c.getEntrypoint();
-			} catch (RuntimeException e) {
-				out.add(broken(c, mod, Kind.SPAWNPROOF, e));
-				continue;
-			}
-			Set<String> tags = new LinkedHashSet<>();
-			for (String tag : test.tags()) tags.add(tag.toLowerCase(Locale.ROOT));
-			out.add(new Candidate(test.name().toLowerCase(Locale.ROOT), tags, test.runByDefault(), mod, test.getClass().getName(), Kind.SPAWNPROOF, test));
-		}
-		for (EntrypointContainer<FabricClientGameTest> c : loader.getEntrypointContainers("fabric-client-gametest", FabricClientGameTest.class)) {
-			String mod = c.getProvider().getMetadata().getId();
-			if (mod.equals("spawnproof") || !mods.isEmpty() && !mods.contains(mod)) continue;
-			FabricClientGameTest test;
-			try {
-				test = c.getEntrypoint();
-			} catch (RuntimeException e) {
-				out.add(broken(c, mod, Kind.FABRIC, e));
-				continue;
-			}
-			out.add(new Candidate(Names.of(test.getClass()), Set.of(), true, mod, test.getClass().getName(), Kind.FABRIC, test));
+	static List<String> listedForFabric() {
+		List<String> out = new ArrayList<>();
+		for (EntrypointContainer<Object> c : FabricLoader.getInstance().getEntrypointContainers("fabric-client-gametest", Object.class)) {
+			out.add(c.getDefinition());
 		}
 		return out;
 	}

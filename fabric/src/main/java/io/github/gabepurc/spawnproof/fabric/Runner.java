@@ -1,10 +1,11 @@
 package io.github.gabepurc.spawnproof.fabric;
 
-import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
-import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.impl.client.gametest.TestInputImpl;
-import net.fabricmc.fabric.impl.client.gametest.threading.ThreadingImpl;
-import net.fabricmc.fabric.impl.client.gametest.util.WindowHooks;
+import io.github.gabepurc.spawnproof.game.ClientGameTest;
+import io.github.gabepurc.spawnproof.game.context.ClientGameTestContext;
+import io.github.gabepurc.spawnproof.game.impl.ClientGameTestRunner;
+import io.github.gabepurc.spawnproof.game.impl.TestInputImpl;
+import io.github.gabepurc.spawnproof.game.impl.threading.ThreadingImpl;
+import io.github.gabepurc.spawnproof.game.impl.util.WindowHooks;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 
@@ -14,16 +15,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The one client game test Fabric runs ({@link SpawnproofClient}): it runs every other test, one after another in the same
- * game. Each test starts from the game's default options on the title screen, as Fabric's own runner gives them. One that
- * fails or throws is recorded and the next runs; only one that leaves a world open stops the rest, as nothing after it
- * could start clean. The results are written as the run goes ({@link Results}); at the end the run fails if any test did,
+ * Runs every test, one after another in the same game, on the test thread the game API starts once the game has loaded
+ * ({@code ClientGameTestRunner}). Each test starts from the game's default options on the title screen. One that fails or
+ * throws is recorded and the next runs; only one that leaves a world open stops the rest, as nothing after it could start
+ * clean. The results are written as the run goes ({@link Results}); at the end the run fails if any test did,
  * which fails the game's exit code and so its Gradle task.
  *
  * <p>A game that's one of several in a test run ({@link Dispatch}) runs the tests the run hands it instead, one at a time,
  * and leaves the verdict to the run.
  */
-public final class Runner implements FabricClientGameTest {
+public final class Runner implements ClientGameTest {
 	private static volatile Results results;
 
 	/** A line in the game's console output. */
@@ -48,7 +49,7 @@ public final class Runner implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext game) {
 		Selection selection = new Selection(Settings.tests(), Settings.skip());
-		List<Candidate> all = Candidate.findAll(SpawnproofClient.modFilter);
+		List<Candidate> all = Candidate.findAll();
 		List<Candidate> picked = new ArrayList<>();
 		for (Candidate c : all) if (selection.picks(c)) picked.add(c);
 		List<String> unmatched = selection.unmatched(all);
@@ -74,6 +75,11 @@ public final class Runner implements FabricClientGameTest {
 			problems.add("no test picked (spawnproof.tests, spawnproof.skip). The tests are: " + names(all));
 		}
 		for (String p : problems) r.problem(p);
+		List<String> fabrics = Candidate.listedForFabric();
+		if (!fabrics.isEmpty()) {
+			r.note("Not run: " + String.join(", ", fabrics) + ", listed for Fabric's own client game tests (\"fabric-client-gametest\" in "
+				+ "fabric.mod.json). Spawnproof runs a test like that when it's written against Spawnproof's ClientGameTest and listed under \"spawnproof\".");
+		}
 
 		if (dispatch != null) {
 			runDispatched(game, dispatch, all, picked, problems, blocked, r, logs);
@@ -132,6 +138,8 @@ public final class Runner implements FabricClientGameTest {
 	private static String runOne(ClientGameTestContext game, TestRecord record, Results r, LogCapture logs) {
 		r.begin(record);
 		game.restoreDefaultGameOptions();
+		// (A screenshot check looks for its template images in the jar of the test that's running.)
+		ClientGameTestRunner.currentlyRunningGameTest = record.test.instance();
 		try {
 			record.test.run(game, new Context(game, record, r, logs));
 		} catch (TestStopped stopped) {
@@ -139,6 +147,7 @@ public final class Runner implements FabricClientGameTest {
 		} catch (Throwable e) {
 			record.error(e);
 		}
+		ClientGameTestRunner.currentlyRunningGameTest = null;
 		// A fast-forward the test left open ends here: the next test is drawn as it expects.
 		Clock.endFastForwards();
 		String blocked = cleanUp(game, record);
@@ -148,7 +157,7 @@ public final class Runner implements FabricClientGameTest {
 	}
 
 	/**
-	 * What Fabric's runner does after each test: keys up, the window's size and the cursor back. Then whether the next test
+	 * What Fabric's framework does after each test: keys up, the window's size and the cursor back. Then whether the next test
 	 * can start: null if so, why not if not.
 	 */
 	private static String cleanUp(ClientGameTestContext game, TestRecord record) {

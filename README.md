@@ -440,4 +440,5 @@ builds in temporary folders (`SPAWNPROOF_HOME`), apart from your machine's own q
 
 ## License
 
-MIT
+MIT. The game API in Spawnproof for Fabric (`fabric/src/main/java/.../spawnproof/game`) is from Fabric API and stays under
+its Apache-2.0 licence: each file says so, and the licence is in the jar as `LICENSE-fabric-client-gametest-api-v1`.

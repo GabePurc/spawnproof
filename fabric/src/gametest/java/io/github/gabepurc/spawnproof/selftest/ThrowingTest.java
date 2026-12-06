@@ -2,7 +2,7 @@ package io.github.gabepurc.spawnproof.selftest;
 
 import io.github.gabepurc.spawnproof.test.SpawnproofTest;
 import io.github.gabepurc.spawnproof.test.TestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import io.github.gabepurc.spawnproof.game.context.TestSingleplayerContext;
 
 import java.util.Set;
 

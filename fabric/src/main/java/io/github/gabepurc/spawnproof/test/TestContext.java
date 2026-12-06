@@ -1,6 +1,6 @@
 package io.github.gabepurc.spawnproof.test;
 
-import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import io.github.gabepurc.spawnproof.game.context.ClientGameTestContext;
 
 import java.nio.file.Path;
 
@@ -9,7 +9,10 @@ import java.nio.file.Path;
  * order: {@code results.json} for programs, {@code report.txt} for people, {@code junit.xml} for CI.
  */
 public interface TestContext {
-	/** Fabric's test context: making worlds, waiting for ticks, pressing keys, running code on the client. */
+	/**
+	 * The game: making worlds, waiting for ticks, pressing keys, running code on the client. It's Fabric API's client game
+	 * test context under Spawnproof's own name, so what's written about that one holds for this.
+	 */
 	ClientGameTestContext game();
 
 	/** This test's name ({@link SpawnproofTest#name()}). */

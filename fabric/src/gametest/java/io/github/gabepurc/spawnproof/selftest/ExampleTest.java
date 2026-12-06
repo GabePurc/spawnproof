@@ -4,8 +4,8 @@ import io.github.gabepurc.spawnproof.test.GameClock;
 import io.github.gabepurc.spawnproof.test.LogWatch;
 import io.github.gabepurc.spawnproof.test.SpawnproofTest;
 import io.github.gabepurc.spawnproof.test.TestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import io.github.gabepurc.spawnproof.game.context.ClientGameTestContext;
+import io.github.gabepurc.spawnproof.game.context.TestSingleplayerContext;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import org.slf4j.LoggerFactory;
 
