@@ -16,7 +16,7 @@ import java.util.Map;
  * daemon builds the same command for the pull requests it tests, from the options `spawnproof watch` was given.
  */
 public final class TestCommand {
-	public static final String USAGE = "test [<tests>] [--games <n>] [--only-failures] [--rerun] [--skip <tests>] [--clock real] "
+	public static final String USAGE = "test [<tests>] [--games <n>] [--only-failures] [--rerun] [--skip <tests>] [--clock ticks|real] "
 		+ "[--graphics normal] [--task <task>] [-- <gradle arguments>]";
 	/** The build's flag for running a test game even if it's exactly what last passed (the plugin's Unchanged). */
 	public static final String RERUN = "-Pspawnproof.rerun";

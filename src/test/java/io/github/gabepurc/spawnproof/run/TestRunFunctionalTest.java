@@ -99,7 +99,7 @@ class TestRunFunctionalTest {
 					Files.createDirectories(shot.getParent());
 					Files.writeString(shot, "a picture of " + name);
 					String result = "{\\"name\\":\\"" + name + "\\",\\"status\\":\\"" + (ok ? "passed" : "failed") + "\\",\\"class\\":\\"Fake\\",\\"mod\\":\\"fake\\","
-						+ "\\"durationMs\\":700,\\"ticks\\":40,\\"checkCount\\":1,\\"failedChecks\\":" + (ok ? 0 : 1) + ","
+						+ "\\"durationMs\\":700,\\"ticks\\":40,\\"fastForwardedTicks\\":10,\\"checkCount\\":1,\\"failedChecks\\":" + (ok ? 0 : 1) + ","
 						+ "\\"checks\\":[{\\"name\\":\\"works\\",\\"ok\\":" + ok + "}],"
 						+ "\\"screenshots\\":[{\\"name\\":\\"shot\\",\\"path\\":\\"screenshots/" + name + "/shot.png\\"}]}";
 					String part = "{\\"result\\":" + result + ",\\"report\\":\\"## " + name + ": " + (ok ? "PASSED" : "FAILED") + "\\\\n  "
@@ -227,6 +227,10 @@ class TestRunFunctionalTest {
 		String report = Files.readString(project.resolve("run/spawnproof/report.txt"));
 		assertTrue(report.contains("## c: FAILED"), report);
 		assertTrue(report.contains("across 2 games"), report);
+		// Each test says how many of its ticks it fast-forwarded (the stand-in's say 10 of 40); the run adds them up.
+		assertEquals(160, Json.num(Json.obj(r, "clock"), "ticks", -1));
+		assertEquals(40, Json.num(Json.obj(r, "clock"), "fastForwardedTicks", -1));
+		assertTrue(report.contains("ticks a second, 40 of 160 ticks fast-forwarded."), report);
 		String junit = Files.readString(project.resolve("run/spawnproof/junit.xml"));
 		assertTrue(junit.contains("<testsuites name=\"spawnproof\" tests=\"4\" failures=\"1\""), junit);
 		assertTrue(Files.isRegularFile(project.resolve("run/spawnproof/screenshots/a/shot.png")), "the screenshots are brought together");

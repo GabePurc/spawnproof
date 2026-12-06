@@ -1,5 +1,6 @@
 package io.github.gabepurc.spawnproof.fabric;
 
+import io.github.gabepurc.spawnproof.test.FastForward;
 import io.github.gabepurc.spawnproof.test.LogWatch;
 import io.github.gabepurc.spawnproof.test.TestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -94,6 +95,27 @@ final class Context implements TestContext {
 		}
 		record.file(name, results.relative(path));
 		return path;
+	}
+
+	@Override
+	public void fastForward(int ticks) {
+		try (FastForward quick = fastForward()) {
+			game.waitTicks(ticks);
+		}
+	}
+
+	@Override
+	public FastForward fastForward() {
+		Clock.fastForward(true);
+		return new FastForward() {
+			private boolean closed;
+
+			@Override
+			public synchronized void close() {
+				if (!closed) Clock.fastForward(false);
+				closed = true;
+			}
+		};
 	}
 
 	@Override

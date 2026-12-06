@@ -22,6 +22,9 @@ final class TestRecord {
 	private final Results results;
 	long startedAt;
 	private long startTicks;
+	private long startFastForwarded;
+	/** How many of the test's ticks it fast-forwarded: drawn a frame each. */
+	long fastForwardedTicks;
 	long endedAt;
 	long ticks;
 	String status = RUNNING;
@@ -47,6 +50,7 @@ final class TestRecord {
 	synchronized void start() {
 		startedAt = System.currentTimeMillis();
 		startTicks = Clock.ticks;
+		startFastForwarded = Clock.fastForwardedTicks;
 	}
 
 	synchronized void section(String name) {
@@ -148,6 +152,7 @@ final class TestRecord {
 	synchronized void end() {
 		endedAt = System.currentTimeMillis();
 		ticks = Clock.ticks - startTicks;
+		fastForwardedTicks = Clock.fastForwardedTicks - startFastForwarded;
 		if (status.equals(RUNNING)) status = error != null ? ERROR : failedChecks > 0 || stopReason != null ? FAILED : PASSED;
 	}
 
@@ -172,6 +177,8 @@ final class TestRecord {
 		if (!status.equals(NOT_RUN)) {
 			m.put("durationMs", durationMs());
 			m.put("ticks", endedAt > 0 ? ticks : Clock.ticks - startTicks);
+			long quick = endedAt > 0 ? fastForwardedTicks : Clock.fastForwardedTicks - startFastForwarded;
+			if (quick > 0) m.put("fastForwardedTicks", quick);
 			m.put("checkCount", checks.size());
 			m.put("failedChecks", failedChecks);
 		}

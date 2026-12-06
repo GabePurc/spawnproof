@@ -28,4 +28,14 @@ public final class GameClock {
 	public static long ticks() {
 		return Clock.ticks;
 	}
+
+	/** Frames drawn since the game started: about 5.9 a tick on the frame clock, and one a tick while fast-forwarding. */
+	public static long frames() {
+		return Clock.frames();
+	}
+
+	/** Whether the game is drawing one frame a tick now: a test is fast-forwarding, or the whole run is. */
+	public static boolean fastForwarding() {
+		return Clock.fastForwarding();
+	}
 }
