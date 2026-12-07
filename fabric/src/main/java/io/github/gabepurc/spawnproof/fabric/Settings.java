@@ -22,8 +22,11 @@ import java.util.Locale;
  * </ul>
  */
 public final class Settings {
-	/** A client game test run: Fabric's own switch, set by Loom's client game test runs. Nothing here acts without it. */
-	public static final boolean TEST_RUN = System.getProperty("fabric.client.gametest") != null;
+	/**
+	 * A client game test run: the game was started with {@code -Dspawnproof.gametest}, which a build gives its test game.
+	 * Nothing here acts without it.
+	 */
+	public static final boolean TEST_RUN = System.getProperty("spawnproof.gametest") != null;
 	private static final String CLOCK = choice("spawnproof.clock", "frames", "ticks", "real");
 	public static final boolean FAST_CLOCK = !CLOCK.equals("real");
 	/** The whole run draws one frame a tick, as a test does for a stretch when it fast-forwards. */

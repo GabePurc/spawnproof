@@ -4,10 +4,15 @@ The in-game half of Spawnproof: a small library a mod's client game tests are wr
 check, and writes results that people, programs and CI can read. It also makes test games fast: their clock runs on drawn
 frames, not real time.
 
-It builds on Fabric's own client game test API (`fabric-client-gametest-api-v1`): worlds, input, waiting for ticks and
-screenshots are Fabric's. Spawnproof adds what a test suite needs around them.
+Worlds, input, waiting for ticks and screenshots come from [its game API](#the-game-api), which is Fabric API's client
+game test framework under Spawnproof's own name. Spawnproof adds what a test suite needs around them.
 
 Version 0.5. Minecraft 26.3 on Fabric for now.
+
+> This page describes Spawnproof as it is on `main`, which isn't released yet. The released 0.5.0 ran inside Fabric's own
+> client game tests, with Fabric's types and a different set-up: see
+> [its README](https://github.com/GabePurc/spawnproof/blob/v0.5.0/fabric/README.md), and
+> [moving from 0.5.0](#moving-from-050) for what changes.
 
 ## What it does
 
@@ -24,22 +29,57 @@ Version 0.5. Minecraft 26.3 on Fabric for now.
 - **Fast test games.** The game's clock counts drawn frames, so a test game runs as fast as the machine can draw, usually
   several times normal speed. It doesn't slow down when minimized or covered. It runs on the lowest settings, makes no
   sound and never grabs the cursor.
-- **Plain Fabric tests still run.** Tests written as `FabricClientGameTest` run inside Spawnproof as they are, so a mod can
-  move its tests over one at a time.
+- **Plain tests run too.** A test written as a `ClientGameTest`, which is given the game and nothing else, runs inside
+  Spawnproof as it is, so a mod can move its tests over one at a time.
 
 ## Setup
 
-Spawnproof for Fabric is on Maven Central, which Loom builds already read. In the mod's build, with Loom's client game tests
-set up (`fabricApi { configureTests { ... } }`):
+Spawnproof for Fabric is on Maven Central, which Loom builds already read. In the mod's build, Loom makes the test mod's
+source set, and the test game is a run of its own:
 
 ```groovy
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = 'mymod-test'
+		enableClientGameTests = false // Fabric's own client game tests: Spawnproof runs the game itself
+	}
+}
+
+loom {
+	runs {
+		register('clientGameTest') {
+			client()
+			source sourceSets.gametest
+			property 'spawnproof.gametest', 'true' // what makes it a test game
+			runDir 'build/run/clientGameTest'
+		}
+	}
+}
+
+// A test game starts in an empty folder: the options and worlds the last run left would otherwise be where this one
+// starts from.
+def gameFolder = file('build/run/clientGameTest')
+tasks.named('runClientGameTest') {
+	doFirst {
+		gameFolder.deleteDir()
+		gameFolder.mkdirs()
+	}
+}
+
 dependencies {
-	gametestImplementation 'io.github.gabepurc:spawnproof-fabric:0.5.0'
+	gametestImplementation 'io.github.gabepurc:spawnproof-fabric:0.6.0-SNAPSHOT'
 }
 ```
 
-To try changes that aren't released yet, run `./gradlew :fabric:publishToMavenLocal` in a clone of this repository, then
-depend on `0.5.0-SNAPSHOT` from Maven Local:
+`./gradlew runClientGameTest` then runs the tests. The mod needs Fabric API in its test games, as most have anyway:
+Spawnproof sends one message through its networking.
+
+A game started for Fabric's own client game tests (`-Dfabric.client.gametest`) with Spawnproof's tests in it stops as it
+starts and says why. Fabric's framework would find none of them and end as if all was well.
+
+Until that version is released, run `./gradlew :fabric:publishToMavenLocal` in a clone of this repository, then depend on
+`0.6.0-SNAPSHOT` from Maven Local:
 
 ```groovy
 repositories {
@@ -79,13 +119,13 @@ List it in the test mod's `fabric.mod.json`, under `spawnproof`:
 }
 ```
 
-Run it with Loom's `./gradlew runClientGameTest`.
+Run it with `./gradlew runClientGameTest`.
 
 ### What a test can do
 
 | | |
 | --- | --- |
-| `t.game()` | Fabric's test context: `worldBuilder()`, `waitTicks`, `runOnClient`, `computeOnClient`, `getInput()`, ... |
+| `t.game()` | The game ([the game API](#the-game-api)): `worldBuilder()`, `waitTicks`, `runOnClient`, `computeOnClient`, `getInput()`, ... |
 | `t.section(name)` | Starts a part of the test; the checks after it are listed under it |
 | `t.check(name, ok)` | A check; the test goes on if it fails |
 | `t.check(name, ok, detail)` | With what went wrong, recorded when it fails |
@@ -111,12 +151,41 @@ A test may also override:
 A test must close every world and server it opens. Use try-with-resources. A test that leaves one open stops the run,
 since the tests after it couldn't start clean.
 
+### The game API
+
+`t.game()` is a `ClientGameTestContext`, in `io.github.gabepurc.spawnproof.game`. It and the types around it
+(`TestSingleplayerContext`, `TestInput`, `TestScreenshotOptions`, ...) are Fabric API's client game test framework
+(`fabric-client-gametest-api-v1` 6.0.8), with Fabric's class names kept and only the package changed. What's written
+about Fabric's holds for these.
+
+Spawnproof carries its own copy because Fabric's exists only on Fabric, and only on recent versions. A test written
+against Spawnproof's can run on NeoForge, Forge and older Minecraft once Spawnproof does
+([the plan](https://github.com/GabePurc/spawnproof/issues/42)). The copy came by way of
+[Horsing Around](https://github.com/GabePurc/horsing-around), whose tests run on it across every loader. Its files are
+Apache-2.0, as Fabric API is, and say so at the top; the rest of Spawnproof is MIT.
+
+A plain test implements `ClientGameTest` from the same package and is listed under `spawnproof` like any other. It gets
+the game and no `TestContext`, and fails by throwing.
+
+A screenshot check that saves a missing template image needs to know where the test mod's resources are:
+`-Dspawnproof.gametest.testModResourcesPath=<the folder>`.
+
+### Moving from 0.5.0
+
+- Imports change from `net.fabricmc.fabric.api.client.gametest.v1` to `io.github.gabepurc.spawnproof.game`. Nothing else
+  in a test does.
+- The build turns Fabric's own client game tests off and adds a run ([setup](#setup)).
+- A test written as Fabric's `FabricClientGameTest` isn't run any more: Fabric's tests need Fabric's context. Change it to
+  Spawnproof's `ClientGameTest` (the same one method) and list it under `spawnproof`. A run says which classes it left
+  out for this reason.
+
 ## Running
 
 Spawnproof reads these system properties:
 
 | Property | |
 | --- | --- |
+| `spawnproof.gametest` | Set (to anything) by the build's test run: what makes a game a test game. Without it Spawnproof does nothing |
 | `spawnproof.tests` | Tests to run, by name, tag, class or mod id, comma separated; `*` matches anything. Unset: every test that runs by default |
 | `spawnproof.skip` | Tests to leave out, the same way |
 | `spawnproof.clock` | `frames` (default), `ticks` (the whole run [fast-forwarded](#fast-forwarding)) or `real` |
@@ -219,6 +288,6 @@ just waits.
 ## Building
 
 `./gradlew :fabric:build` builds it. `./gradlew :fabric:runClientGameTest` runs Spawnproof's own tests of the runner in a
-real game (`src/gametest`). `-Pspawnproof.tests=selftest-failing,plain-fabric` runs the ones that fail, throw and leave a
+real game (`src/gametest`). `-Pspawnproof.tests=selftest-failing,plain` runs the ones that fail, throw and leave a
 world open on purpose, to see how each is reported. `-Pspawnproof.tests=selftest-hanging` runs one that freezes the game
 on purpose, to see a hung game noticed and stopped.

@@ -1,0 +1,31 @@
+{
+	"required": true,
+	"package": "io.github.gabepurc.spawnproof.game.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"ClientLevelAccessor",
+		"gui.CycleButtonAccessor",
+		"gui.ScreenAccessor",
+		"gui.ScreenMixin",
+		"input.InputConstantsMixin",
+		"input.KeyMappingAccessor",
+		"input.KeyboardHandlerAccessor",
+		"input.MouseHandlerAccessor",
+		"input.WindowMixin",
+		"lifecycle.OptionsMixin",
+		"lifecycle.MinecraftMixin",
+		"lifecycle.DedicatedServerMixin",
+		"screenshot.NativeImageMixin",
+		"threading.MainMixin",
+		"threading.MinecraftMixin",
+		"threading.MinecraftServerMixin",
+		"world.CreateWorldScreenMixin"
+	],
+	"plugin": "io.github.gabepurc.spawnproof.game.impl.ClientGameTestMixinConfigPlugin",
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

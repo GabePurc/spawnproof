@@ -3,8 +3,8 @@ package io.github.gabepurc.spawnproof.fabric;
 import io.github.gabepurc.spawnproof.test.FastForward;
 import io.github.gabepurc.spawnproof.test.LogWatch;
 import io.github.gabepurc.spawnproof.test.TestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import io.github.gabepurc.spawnproof.game.context.ClientGameTestContext;
+import io.github.gabepurc.spawnproof.game.screenshot.TestScreenshotOptions;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

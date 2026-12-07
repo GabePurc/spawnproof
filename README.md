@@ -72,7 +72,7 @@ plugins {
 ```
 
 To run changes that aren't released yet, build a clone (`./gradlew build`) and install
-`build/libs/spawnproof-0.5.0-SNAPSHOT.jar` the same way.
+`build/libs/spawnproof-0.6.0-SNAPSHOT.jar` the same way.
 
 ### The hidden display (Linux)
 
@@ -440,4 +440,5 @@ builds in temporary folders (`SPAWNPROOF_HOME`), apart from your machine's own q
 
 ## License
 
-MIT
+MIT. The game API in Spawnproof for Fabric (`fabric/src/main/java/.../spawnproof/game`) is from Fabric API and stays under
+its Apache-2.0 licence: each file says so, and the licence is in the jar as `LICENSE-fabric-client-gametest-api-v1`.
