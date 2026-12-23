@@ -1,76 +1,93 @@
 # Spawnproof
 
-Test infrastructure for Minecraft mods, growing into a test framework (roadmap: #5). Today it has:
+Test infrastructure for Minecraft mods, growing into a test framework: easy for someone testing by hand and for an AI agent,
+fast, and able to guard pull requests. Open work is in the GitHub issues. The user sets the direction; Claude is the
+developer.
 
-- a machine-wide queue and hidden display for test games: the daemon, the Gradle plugin and the `spawnproof` command, in
-  `src/`, with the daemon's testing of watched repos' pull requests in its `watch` package;
-- Spawnproof for Fabric, the test API and runner a mod's client game tests are written with, in `fabric/`. The game API
-  tests reach through it (`fabric/src/main/java/.../spawnproof/game`) is a port of Fabric API's client game test framework
-  that came by way of Horsing Around. Its files are Apache-2.0: keep their headers. The `//?` comments in them are
-  Stonecutter conditions for other loaders and versions, kept for the later steps of #42.
-- the dashboard app, in `dashboard/`: a Tauri app (Rust, with a plain HTML and JavaScript window in `ui/`) that's a client
-  of the daemon's socket, like the command. It stays in the system tray when its window closes, and puts a notice on the
-  desktop when tests fail.
+- `src/`: the machine-wide queue and hidden display for test games (the daemon, the Gradle plugin and the `spawnproof`
+  command). `run` splits tests across games and watches for hangs; `watch` tests watched repos' pull requests.
+- `fabric/`: Spawnproof for Fabric, the test API and runner a mod's client game tests are written with. Its game API
+  (`fabric/src/main/java/.../spawnproof/game`) is a port of Fabric API's client game test framework that came by way of
+  Horsing Around. The `//?` comments in it are Stonecutter conditions for other loaders and versions, kept for #42.
+- `dashboard/`: the dashboard app, in Tauri (Rust, with a plain HTML and JavaScript window in `ui/`). It's a client of the
+  daemon's socket, like the command.
 
-The README says what each does for its users. `fabric/README.md` covers the test API.
+`README.md` says what each does for its users, and `fabric/README.md` covers the test API.
+
+## How to decide
+
+What counts, in order: the user's latest direction; what the code does when it's run; the docs and issues. Issues and docs
+record what's wanted and why. The mechanisms and names they suggest are a starting point, and a better way is welcome.
+
+- Make whatever change the work needs, anywhere in the project: code, tests, build, CI, docs and this file. Restructure,
+  replace or delete what's in the way. There's no need to ask first.
+- Something wrong, even outside the task? Fix it. A small fix goes in the same PR; a big one gets its own.
+- Branch, commit, push and open pull requests without asking.
+- Hit something stale here or in a README? Correct it in the same change, and cut what no longer earns its place.
+
+Ask first only to:
+
+- merge into `main`, publish a release, or change the repo's settings on GitHub;
+- reverse something the user decided;
+- break what a released version promised its users (the test API, the plugin's settings, the command, `results.json`)
+  where an issue doesn't already call for it.
 
 ## Firm rules
 
-- Every change, however small, starts from a GitHub issue. Reuse one that fits, or open one assigned to the user
-  (`--assignee GabePurc`) with the `claude` label when Claude works on it. Claude can't be assigned on GitHub, so the label
-  stands in.
-- Branch as `<n>-<slug>` from a freshly fetched `origin/main`, not local main. Bring the branch up to date with `main`
-  before asking for a merge.
-- The PR says `Closes #<n>`; the `linked-issue` check fails a PR into `main` without it. One issue per PR.
-- PRs are squash-merged, so the PR's title and description become the commit on `main`: write them for someone reading
-  the history.
 - Nothing breaks without Spawnproof: a build whose daemon can't be reached, or one running on CI, runs its games directly
   as it always did.
+- The plugin stays Java 17 bytecode, so it loads in any mod's Gradle.
+- The ported files in `fabric/.../spawnproof/game` are Apache-2.0: keep their headers.
+
+## Getting a change in
+
+`main` takes only pull requests, squash-merged, with the `build` check passed and the branch up to date.
+
+- Branch from a freshly fetched `origin/main`, not local main.
+- A change needs no issue. Issues are for planned work and for things to come back to: open those assigned to the user
+  (`--assignee GabePurc`), with the `claude` label when Claude works on one. A PR that finishes an issue says `Closes #<n>`.
+- The PR's title and description become the commit on `main`. Say why the change was made as well as what it does, for
+  someone reading the history.
 
 ## Build and test
 
+While working, run only what the change touches. CI runs the whole build on every PR.
+
 - `./gradlew build` builds both halves and runs the unit tests and the plugin's functional tests. The functional tests
   start real daemons and Gradle builds in temporary folders (`SPAWNPROOF_HOME`), apart from the machine's own queue.
-- `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game.
-  `-Pspawnproof.tests=selftest-failing,plain` runs the tests that fail, throw and leave a world open on purpose,
-  and `-Pspawnproof.tests=selftest-hanging` one that freezes the game on purpose: with `hangSeconds=20` in a trial
-  home's `config/config.properties`, the hang watch stops it in half a minute and keeps what it was doing in
-  `state/hangs/`.
-  Results land in `fabric/build/run/clientGameTest/spawnproof/`.
-- With a plugin that has it (0.5.0 on), a test game that's exactly what last passed is skipped, this repo's self-test
-  included: `> Task :fabric:runClientGameTest SKIPPED` with a line from Spawnproof saying so isn't a fault. Add
-  `-Pspawnproof.rerun` (or `--rerun` to `spawnproof test`) when the point is to see the game run.
-- `java -jar ../build/libs/spawnproof-0.6.0-SNAPSHOT.jar test --games 2`, in `fabric/` after `./gradlew build`, runs that
-  self-test as a test run across two games with this checkout's plugin. It queues on the machine's daemon, which then
-  runs this build until another build replaces it.
-- `cargo build` in `dashboard/` builds the dashboard app, apart from Gradle; `cargo test` and `cargo clippy` check it, as CI
-  does. On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `libxdo-dev`. Its window can be looked
-  at in a browser by standing in for `window.__TAURI__` with sample data. Its tray icon needs `libayatana-appindicator3-1`
-  when it runs, not to build. CI also builds it on macOS, which is the only place its macOS-only lines get compiled.
-- `cargo tauri build --bundles deb,appimage` in `dashboard/` packages the app as a release does (it needs
-  `cargo install tauri-cli`, and on Linux `libayatana-appindicator3-dev` to put in the AppImage). The `Dashboard app`
-  workflow does that on Linux and macOS for any PR that touches `dashboard/`, and keeps the files on its run.
+  One class: `./gradlew :test --tests '*SchedulerTest'`.
+- On Windows, until #50 is done, some of this fails with nothing wrong in your change. `QueueFunctionalTest`,
+  `TestRunFunctionalTest`, `WatchFunctionalTest`, `HangWatchTest` and `TestHistoryTest` have failing tests there, so use
+  `./gradlew build --continue` and leave those to CI, which runs on Linux. The dashboard doesn't compile there: leave it to
+  CI too.
+- `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game. CI runs no game, so run it
+  here when the runtime changes. Results land in `fabric/build/run/clientGameTest/spawnproof/`.
+  - `-Pspawnproof.tests=selftest-failing,plain` runs the tests that fail, throw and leave a world open on purpose.
+  - `-Pspawnproof.tests=selftest-hanging` freezes the game on purpose: with `hangSeconds=20` in a trial home's
+    `config/config.properties`, the hang watch stops it in half a minute and keeps what it was doing in `state/hangs/`.
+  - `SKIPPED`, with a line from Spawnproof, means nothing has changed since it last passed. `-Pspawnproof.rerun` runs it
+    anyway.
+- `java -jar ../build/libs/spawnproof-<version>.jar test --games 2`, in `fabric/` after `./gradlew build`, runs that
+  self-test across two games with this checkout's plugin. It queues on the machine's daemon, which then runs this build
+  until another replaces it. Splitting tests across games is off on Windows (#50).
+- `cargo test` and `cargo clippy --all-targets -- -D warnings` in `dashboard/` check the dashboard app, apart from Gradle.
+  On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `libxdo-dev`. Its window can be looked at
+  in a browser by standing in for `window.__TAURI__` with sample data. Only CI compiles its macOS-only lines.
+- The `Dashboard app` workflow packages the app for any PR that touches `dashboard/`, and keeps the files on its run.
 - `./gradlew :fabric:publishToMavenLocal` puts Spawnproof for Fabric in Maven Local, for trying it in a mod's build.
-- The Fabric half needs JDK 25 (Minecraft 26.x); the plugin is compiled for Java 17, so it loads in any mod's Gradle.
+- The Fabric half needs JDK 25, which Gradle finds or downloads.
 
 ## Releasing
 
-- `version` in `gradle.properties` is the next release, as a snapshot (`0.6.0-SNAPSHOT`).
-- A release is a GitHub release on `main` tagged `v0.6.0`, made only when the user asks: Maven Central keeps every version
-  for good. `.github/workflows/release.yml` checks the tag against `gradle.properties`, then puts each loader's library on
-  Maven Central (`spawnproof-fabric` so far), the plugin on the Gradle Plugin Portal, and on the release the jar and the
-  dashboard app (`dashboard-app.yml` builds it: an AppImage and a `.deb` for Linux, a `.dmg` and the packed app for
-  macOS). If one of those jobs fails, rerun only that job.
-- The dashboard app's files are named for `spawnproof install --dashboard` to find (`DashboardApp` in the command): a
-  name changed in one place has to change in the other. The macOS app is signed ad hoc, with no Apple developer account
-  behind it.
-- After a release, the next change's PR moves `version` on to the next snapshot, and `version` in `dashboard/Cargo.toml` with
-  it (without `-SNAPSHOT`; then `cargo build` there, so `Cargo.lock` follows). The dashboard's tests fail while the two
-  disagree.
-- The workflow's secrets:
-  - `CENTRAL_USERNAME` and `CENTRAL_PASSWORD`, a Central Portal user token;
-  - `SIGNING_KEY`, an armored private key whose public half is on keyserver.ubuntu.com, and `SIGNING_PASSWORD`;
-  - `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET`, from the Plugin Portal.
+Only when the user asks: Maven Central keeps every version for good.
+
+- `version` in `gradle.properties` is the next release, as a snapshot. A release is a GitHub release on `main` tagged with
+  that version (`v0.6.0` for `0.6.0-SNAPSHOT`), and `.github/workflows/release.yml` does the rest and says how. If one of
+  its jobs fails, rerun only that job.
+- After a release, the next PR moves `version` on to the next snapshot, and `version` in `dashboard/Cargo.toml` with it
+  (without `-SNAPSHOT`), then `Cargo.lock`. The dashboard's tests fail while they disagree.
+- `spawnproof install --dashboard` finds the app's files by name (`DashboardApp` in the command): a name changed there has
+  to change in `dashboard-app.yml` too.
 - To see what would go to Central without sending it: `SIGNING_KEY=... ./gradlew -Pversion=0.6.0 nmcpZipAggregation`, then
   look in `build/nmcp/zip/`.
 
