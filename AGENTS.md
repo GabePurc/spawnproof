@@ -56,10 +56,10 @@ While working, run only what the change touches. CI runs the whole build on ever
 - `./gradlew build` builds both halves and runs the unit tests and the plugin's functional tests. The functional tests
   start real daemons and Gradle builds in temporary folders (`SPAWNPROOF_HOME`), apart from the machine's own queue.
   One class: `./gradlew :test --tests '*SchedulerTest'`.
-- On Windows, until #50 is done, some of this fails with nothing wrong in your change. `QueueFunctionalTest`,
-  `TestRunFunctionalTest`, `WatchFunctionalTest`, `HangWatchTest` and `TestHistoryTest` have failing tests there, so use
-  `./gradlew build --continue` and leave those to CI, which runs on Linux. The dashboard doesn't compile there: leave it to
-  CI too.
+- On Windows, until #50 is done, some of this fails with nothing wrong in your change. `TestRunFunctionalTest`,
+  `WatchFunctionalTest`, `HangWatchTest` and `TestHistoryTest` have failing tests there, and so does `QueueFunctionalTest`,
+  though only the one for a hung game. Use `./gradlew build --continue` and leave those to CI, which runs on Linux. The
+  dashboard doesn't compile there: leave it to CI too.
 - `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game. CI runs no game, so run it
   here when the runtime changes. Results land in `fabric/build/run/clientGameTest/spawnproof/`.
   - `-Pspawnproof.tests=selftest-failing,plain` runs the tests that fail, throw and leave a world open on purpose.

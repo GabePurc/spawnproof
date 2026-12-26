@@ -182,8 +182,10 @@ time they passed. So before a test game starts, the plugin works out what it's m
 
 - everything on its classpath, by content: the mod's classes, the tests, Minecraft and every library;
 - the Java it runs on, its main class, and its JVM and program arguments;
-- the files those arguments name (an argument file, the launch settings Loom writes), and what the build sets in the
-  game's environment.
+- the files those arguments name (an argument file and the libraries it lists, the launch settings Loom writes), and what
+  the build sets in the game's environment;
+- whatever else the task tells Gradle is an input, which is where ModDevGradle and ForgeGradle keep the mod's classes and
+  the run's options until the game starts.
 
 If that's exactly what it was when the task last passed in this checkout, and the game's run folder stands as that pass
 left it or found it, the game isn't run:

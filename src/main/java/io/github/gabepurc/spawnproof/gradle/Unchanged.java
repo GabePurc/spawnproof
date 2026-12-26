@@ -72,16 +72,18 @@ final class Unchanged implements Spec<Task> {
 			builds.running(path, null, null, rootDir, projectDir, null, null);
 			return true;
 		}
-		// What the game is made of, now and whenever it's asked again: once more when the game has run, if it passes.
-		Supplier<String> madeOf = () -> {
-			try {
-				return Fingerprint.of(game, Path.of(rootDir), builds.hashes());
-			} catch (IOException e) {
-				throw new UncheckedIOException(e);
-			}
-		};
+		Supplier<String> madeOf;
 		String inputs;
 		try {
+			// What the game is made of, now and whenever it's asked again: once more when the game has run, if it passes.
+			Fingerprint of = new Fingerprint(game, Path.of(rootDir));
+			madeOf = () -> {
+				try {
+					return of.now(builds.hashes());
+				} catch (IOException e) {
+					throw new UncheckedIOException(e);
+				}
+			};
 			inputs = madeOf.get();
 		} catch (RuntimeException e) {
 			task.getLogger().info("Spawnproof: couldn't tell what {} is made of ({}), so it runs", path, e.toString());

@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,9 +54,27 @@ class QueueFunctionalTest {
 	}
 
 	@AfterEach
-	void tearDown() {
+	void tearDown() throws Exception {
 		Main.run(new String[] {"stop", "--force"}, new PrintStream(new ByteArrayOutputStream()), new PrintStream(new ByteArrayOutputStream()));
+		letGo(home.resolve("state/daemon.log"));
 		System.clearProperty("spawnproof.home");
+	}
+
+	/**
+	 * Waits for the daemon to have closed its log, which it does a moment after it says it has stopped. Windows won't delete a
+	 * file that's still open, nor the test's folder with it.
+	 */
+	private static void letGo(Path log) throws Exception {
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (true) {
+			try {
+				Files.deleteIfExists(log);
+				return;
+			} catch (IOException stillOpen) {
+				if (System.currentTimeMillis() > deadline) return;
+				Thread.sleep(50);
+			}
+		}
 	}
 
 	/** A mod build whose runClientGameTest "game" notes when it ran, and on what display. */
@@ -308,6 +327,110 @@ class QueueFunctionalTest {
 		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()));
 		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "every test again isn't what last passed");
 		assertEquals(6, history(6).size(), "six games ran, and three didn't");
+	}
+
+	/**
+	 * A mod build whose test game is started as NeoForge's and Forge's build plugins start one: the task says what the game
+	 * is made of in inputs of its own, and only puts that on the game's command line as the game starts. {@code task} is the
+	 * stand-in for the plugin's task type, as Java in buildSrc.
+	 */
+	private Path projectWithItsOwnRun(List<String> task, String taskLines) throws IOException {
+		Path dir = project("mod-a", true, 0, "");
+		gameWithAReport(dir, "");
+		Files.createDirectories(dir.resolve("buildSrc/src/main/java"));
+		Files.writeString(dir.resolve("buildSrc/src/main/java/RunGame.java"), String.join("\n",
+			"import org.gradle.api.file.*;",
+			"import org.gradle.api.provider.*;",
+			"import org.gradle.api.tasks.*;",
+			"public abstract class RunGame extends JavaExec {",
+			String.join("\n", task),
+			"}",
+			""));
+		Files.writeString(dir.resolve("build.gradle"), String.join("\n",
+			"plugins { id 'java' }",
+			"tasks.register('runClientGameTest', RunGame) {",
+			"\tmainClass = 'FakeGame'",
+			"\targs file('ran.txt').absolutePath",
+			taskLines,
+			"}",
+			""));
+		return dir;
+	}
+
+	/** The game runs, then is left unrun, until a class of the mod changes. */
+	private void aChangedClassRunsItAgain(Path mod, String... options) throws IOException {
+		String[] args = Stream.concat(Stream.of("runClientGameTest"), Stream.of(options)).toArray(String[]::new);
+		assertEquals(TaskOutcome.SUCCESS, game(runner(mod, Map.of(), args).build()));
+		assertEquals(TaskOutcome.SKIPPED, game(runner(mod, Map.of(), args).build()), "nothing has changed");
+		gameWithAReport(mod, "System.out.println(\"a new line of the mod\");");
+		BuildResult changed = runner(mod, Map.of(), args).build();
+		assertEquals(TaskOutcome.SUCCESS, game(changed), "a class of the mod changed");
+		assertTrue(changed.getOutput().contains("a new line of the mod"), "and the changed class is what ran: " + changed.getOutput());
+		assertEquals(TaskOutcome.SKIPPED, game(runner(mod, Map.of(), args).build()), "and that's what passed now");
+	}
+
+	/** As ModDevGradle's (NeoForge, and Forge 1.20.1): the classpath and the environment are only the game's once it starts. */
+	private static final List<String> MOD_DEV_GRADLE = List.of(
+		"\t@Classpath @InputFiles public abstract ConfigurableFileCollection getClasspathProvider();",
+		"\t@Input public abstract MapProperty<String, String> getEnvironmentProperty();",
+		"\t@Override public void exec() {",
+		"\t\tgetEnvironment().putAll(getEnvironmentProperty().get());",
+		"\t\tclasspath(getClasspathProvider());",
+		"\t\tsuper.exec();",
+		"\t}");
+
+	@Test
+	void aChangedClassRunsAGameStartedAsModDevGradleDoes() throws Exception {
+		Path a = projectWithItsOwnRun(MOD_DEV_GRADLE, String.join("\n",
+			"\tclasspathProvider.from(sourceSets.main.runtimeClasspath)",
+			"\tenvironmentProperty.put('TESTS', providers.gradleProperty('tests').orElse('all'))"));
+		aChangedClassRunsItAgain(a);
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()), "its environment changed");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()));
+	}
+
+	@Test
+	void aChangedClassRunsSuchAGameWithTheConfigurationCacheToo() throws Exception {
+		aChangedClassRunsItAgain(projectWithItsOwnRun(MOD_DEV_GRADLE, "\tclasspathProvider.from(sourceSets.main.runtimeClasspath)"),
+			"--configuration-cache");
+	}
+
+	@Test
+	void aChangedLibraryListedInAnArgumentFileRunsTheGame() throws Exception {
+		// ModDevGradle's games read the paths of their libraries from a file, which is itself named in an argument file.
+		Path a = projectWithItsOwnRun(MOD_DEV_GRADLE, String.join("\n",
+			"\tclasspathProvider.from(sourceSets.main.runtimeClasspath)",
+			"\tjvmArgs '@' + file('vm args.txt').absolutePath"));
+		Path library = a.resolve("a library.jar");
+		Files.writeString(library, "one");
+		Files.writeString(a.resolve("libraries.txt"), library + "\n");
+		Files.writeString(a.resolve("vm args.txt"), "# What the game is started with\n\"-DlegacyClassPath.file="
+			+ a.resolve("libraries.txt").toString().replace("\\", "\\\\") + "\"\n");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()));
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest").build()));
+		Files.writeString(library, "two");
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest").build()), "the library changed, though not its name");
+	}
+
+	@Test
+	void aChangedClassOrOptionRunsAGameStartedAsForgeGradleDoes() throws Exception {
+		// The run's options are an object of their own, turned into the game's arguments as it starts.
+		Path a = projectWithItsOwnRun(List.of(
+			"\tpublic interface Options {",
+			"\t\t@Input MapProperty<String, String> getSystemProperties();",
+			"\t\t@InputFiles ConfigurableFileCollection getClasspath();",
+			"\t}",
+			"\t@Nested public abstract Options getOptions();",
+			"\t@Override public void exec() {",
+			"\t\tsetClasspath(getOptions().getClasspath());",
+			"\t\tgetOptions().getSystemProperties().get().forEach(this::systemProperty);",
+			"\t\tsuper.exec();",
+			"\t}"), String.join("\n",
+			"\toptions.classpath.from(sourceSets.main.runtimeClasspath)",
+			"\toptions.systemProperties.put('tests', providers.gradleProperty('tests').orElse('all'))"));
+		aChangedClassRunsItAgain(a);
+		assertEquals(TaskOutcome.SUCCESS, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()), "other tests were asked for");
+		assertEquals(TaskOutcome.SKIPPED, game(runner(a, Map.of(), "runClientGameTest", "-Ptests=ride").build()));
 	}
 
 	@Test
