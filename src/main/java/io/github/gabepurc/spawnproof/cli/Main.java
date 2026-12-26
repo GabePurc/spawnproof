@@ -32,7 +32,8 @@ public final class Main {
 		  status [--json]        What's running, waiting and playing, and the hidden display
 		  pause | resume         Hold new games (running ones finish) / let them start again
 		  slots <n>              How many test games run at once
-		  display <mode>         auto (weston, else Xvfb), weston, xvfb, or none (games show on the desktop)
+		  display <mode>         auto (weston, else Xvfb; on Windows, a desktop of its own), weston, xvfb,
+		                         or none (games show on your desktop)
 		  config [<key> <value>] Show or change a setting (slots, display, resolution, holdWhilePlaying, ...)
 		  run [options] -- <command...>
 		                         Run any command as a queued game: it waits its turn and gets the hidden display
@@ -259,10 +260,14 @@ public final class Main {
 		Map<String, String> env = pb.environment();
 		if (leaseId != null) env.put("SPAWNPROOF_LEASE", leaseId);
 		if (display != null) {
+			// A build with the plugin hides its games by this. On Windows that's all there is: the whole command could be put on
+			// the hidden desktop, but so would a Gradle daemon it started, and every later build's windows with it.
 			env.put("SPAWNPROOF_DISPLAY", display);
-			env.put("DISPLAY", display);
-			env.remove("WAYLAND_DISPLAY");
-			env.put("XDG_SESSION_TYPE", "x11");
+			if (!Dirs.isWindows()) {
+				env.put("DISPLAY", display);
+				env.remove("WAYLAND_DISPLAY");
+				env.put("XDG_SESSION_TYPE", "x11");
+			}
 		}
 		Process p = pb.start();
 		if (child != null) child.started(p);

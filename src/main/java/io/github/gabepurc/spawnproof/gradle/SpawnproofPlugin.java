@@ -89,7 +89,7 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 		// - the command line's settings for Spawnproof for Fabric go to every test game;
 		// - a test game's Gradle timeout would start counting while it waits in line, so Spawnproof takes it over and counts
 		//   it from when the game starts (TimeLimit);
-		// - a hidden production run's java becomes a script that puts it on the hidden display (HiddenLauncher), whichever
+		// - a hidden production run's java becomes a stand-in that puts it on the hidden display (HiddenLauncher), whichever
 		//   java the build chose for it;
 		// - with -Pspawnproof.games or -Pspawnproof.onlyFailures, the game's java becomes a test run (TestRunLauncher);
 		// - a test game gets a mark of its own on its command line, which is how the build finds the game it started when
@@ -105,7 +105,7 @@ public abstract class SpawnproofPlugin implements Plugin<PluginAware> {
 						t.limit().set(limit);
 						t.task().getTimeout().set((Duration) null);
 					}
-					if (t.productionRun() && Dirs.isLinux() && t.hidden().get()) t.hideable().set(HiddenLauncher.wrap(t.task()));
+					if (t.productionRun() && (Dirs.isLinux() || Dirs.isWindows()) && t.hidden().get()) t.hideable().set(HiddenLauncher.wrap(t.task()));
 					String mark = UUID.randomUUID().toString();
 					t.mark().set(mark);
 					passSettings(t.task(), Map.of(HangWatch.MARK, providers.provider(() -> mark)));

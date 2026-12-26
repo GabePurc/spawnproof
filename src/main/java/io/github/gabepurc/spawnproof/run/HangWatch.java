@@ -1,6 +1,7 @@
 package io.github.gabepurc.spawnproof.run;
 
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -173,7 +174,11 @@ public final class HangWatch implements AutoCloseable {
 		List<ProcessHandle> started = ProcessHandle.current().descendants().toList();
 		if (Dirs.isWindows()) {
 			Map<ProcessHandle, String> commandLines = WindowsCommandLines.of(started);
-			return started.stream().filter(p -> commandLines.getOrDefault(p, "").contains(marker)).toList();
+			return started.stream().filter(p -> {
+				String commandLine = commandLines.getOrDefault(p, "");
+				// (What stands in for a hidden game was started with the same command line, but it isn't the game.)
+				return commandLine.contains(marker) && !commandLine.contains(GameStandIn.JAR) && !HiddenDesktop.isStandIn(p);
+			}).toList();
 		}
 		return started.stream().filter(p -> commandLine(p).contains(marker)).toList();
 	}

@@ -8,8 +8,8 @@ It's made for mod developers who run several builds at once: a few worktrees, a 
 test run. Each build used to start its games whenever it liked. With Spawnproof, they take turns.
 
 Version 0.5. Works with Fabric Loom and NeoForge ModDevGradle builds. The queue works anywhere Java 17 runs;
-the hidden display is Linux only for now. On Windows games open their windows, and
-watching pull requests (`spawnproof watch`) isn't supported yet.
+games are hidden on Linux and Windows, not on macOS yet. On Windows, watching pull requests (`spawnproof watch`) isn't
+supported yet.
 
 Spawnproof is growing into a test framework for Minecraft mods. Its first piece is [Spawnproof for Fabric](fabric/README.md):
 a library a mod's client game tests are written with. It records named checks, runs each test on its own, and writes
@@ -21,9 +21,10 @@ faster than normal on a clock that counts drawn frames.
 - **One queue for the whole machine.** A small background service (the daemon) hands out game slots, two by default. A
   game waits for a slot just before it starts, and gives it back when it closes. Compiling and building jars don't wait,
   only the games do.
-- **Hidden games.** Test games draw on a hidden display: [weston](https://wayland.pages.freedesktop.org/weston/) running
-  headless, which draws on your GPU at full speed (tried on an NVIDIA card), or Xvfb, which draws in software. Production runs (Loom's `ClientProductionRunTask`)
-  are hidden too.
+- **Hidden games.** Test games draw where you can't see them. On Linux that's a hidden display:
+  [weston](https://wayland.pages.freedesktop.org/weston/) running headless, which draws on your GPU at full speed (tried on
+  an NVIDIA card), or Xvfb, which draws in software. On Windows it's a desktop of their own, which draws on your GPU too.
+  Production runs (Loom's `ClientProductionRunTask`) are hidden as well.
 - **Playing comes first.** While you play (`runClient`, or any `play*` task), new test games wait until you close the game.
   Your game never waits.
 - **Games that need the machine to themselves** (performance runs, recordings) can ask to run alone.
@@ -86,6 +87,17 @@ sudo apt install weston xvfb mesa-utils
 
 Spawnproof picks weston if it's there, and Xvfb otherwise. `spawnproof display <auto|weston|xvfb|none>` chooses; `none` shows
 games on your desktop again.
+
+### Hidden games on Windows
+
+There's nothing to install. Games open their windows on a Windows desktop of their own, which is never shown and can't take
+your keyboard or mouse. `spawnproof display none` shows them on yours again, and `-Pspawnproof.visible` does for one build.
+
+- A game that runs on a Java older than 17 shows on your desktop, and so does one that's being debugged.
+- What puts a game there is a small program that Spawnproof has Windows' own C# compiler make, in its state folder. If
+  something on the machine doesn't allow that, games show on your desktop, and `spawnproof status` says why.
+- `spawnproof run -- <command>` hides the games of builds that use the plugin. Anything else it starts shows.
+- The hidden desktop is as big as your screen: the `resolution` setting is for Linux.
 
 ## What gets queued
 
@@ -396,7 +408,8 @@ Spawnproof: :26.3:runSmoke is next in line: all 2 game slots are busy. Running: 
 The plugin adds one action to every game task, run just before the game starts. It connects to the daemon over a Unix
 domain socket (`$XDG_RUNTIME_DIR/spawnproof/daemon.sock`) and waits for a slot. The daemon is first come, first served:
 nobody overtakes the head of the line, so a game that needs the machine to itself can't be starved by smaller ones. When the
-slot comes, the daemon starts the hidden display if it isn't up, and the action points the game at it (`DISPLAY`). When
+slot comes, the daemon starts the hidden display if it isn't up, and the action points the game at it (`DISPLAY`; on
+Windows, by having the game's java start the game again on the hidden desktop, and wait for it). When
 the task finishes, or the build ends, or the process dies, the connection closes and the slot frees.
 
 The first build that needs the daemon starts it, from a copy of the plugin's jar, in a session of its own (so Ctrl+C in a

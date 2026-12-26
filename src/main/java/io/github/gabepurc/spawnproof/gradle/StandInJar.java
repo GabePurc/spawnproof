@@ -1,6 +1,7 @@
 package io.github.gabepurc.spawnproof.gradle;
 
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 import io.github.gabepurc.spawnproof.client.DaemonStarter;
 import io.github.gabepurc.spawnproof.run.GameStandIn;
 import org.gradle.api.tasks.JavaExec;
@@ -14,34 +15,53 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
 /**
- * Makes a test game a test run on Windows, as {@link TestRunLauncher}'s script does elsewhere: gives the game's java the
- * agent that starts the run in the game's place ({@link GameStandIn}), from a small jar in Spawnproof's state folder.
+ * Puts something else in a test game's place on Windows, as the game's task is about to start it: the test run, as
+ * {@link TestRunLauncher}'s script does elsewhere, or the same game on the hidden desktop. It gives the game's java an agent
+ * that does it ({@link GameStandIn}), from a small jar in Spawnproof's state folder.
  */
 final class StandInJar {
-	/** The run is Java 17, and so is the agent. */
+	/** The agent is Java 17, like the rest of Spawnproof. */
 	private static final int OLDEST_JAVA = 17;
 
 	private StandInJar() {}
 
-	/** Puts it on a task that's about to start its game. Returns null, or why it can't. */
-	static String putOn(JavaExec game) {
+	/** Makes the task's game a test run. Returns null, or why it can't. */
+	static String splitTests(JavaExec game) {
+		try {
+			return putOn(game, Map.of(GameStandIn.JAVA, DaemonStarter.java(), GameStandIn.CLASSPATH, DaemonStarter.classpath().toString()));
+		} catch (IOException e) {
+			return couldnt(e);
+		}
+	}
+
+	/** Starts the task's game on the hidden desktop. Returns null, or why it can't. */
+	static String hide(JavaExec game, String desktop) {
+		// The stand-in would be listening for the debugger, and the game couldn't.
+		if (game.getDebug() || game.getAllJvmArgs().stream().anyMatch(arg -> arg.contains("jdwp"))) return "it's being debugged";
+		try {
+			return putOn(game, Map.of(GameStandIn.HIDER, HiddenDesktop.program().toString(), GameStandIn.DESKTOP, desktop));
+		} catch (IOException e) {
+			return couldnt(e);
+		}
+	}
+
+	private static String putOn(JavaExec game, Map<String, String> environment) throws IOException {
 		int java = game.getJavaLauncher().isPresent() ? game.getJavaLauncher().get().getMetadata().getLanguageVersion().asInt() : OLDEST_JAVA;
 		if (java < OLDEST_JAVA) return "on Windows that takes a game on Java " + OLDEST_JAVA + " or newer, and this one runs on " + java;
-		try {
-			String classpath = DaemonStarter.classpath().toString();
-			game.jvmArgs("-javaagent:" + jar());
-			game.environment(GameStandIn.JAVA, DaemonStarter.java());
-			game.environment(GameStandIn.CLASSPATH, classpath);
-			return null;
-		} catch (IOException e) {
-			return "what stands in for the game couldn't be written (" + e.getMessage() + ")";
-		}
+		game.jvmArgs("-javaagent:" + jar());
+		game.environment(environment);
+		return null;
+	}
+
+	private static String couldnt(IOException e) {
+		return "what stands in for the game couldn't be put in place (" + e.getMessage() + ")";
 	}
 
 	/** The jar, named by what's in it: a running test run may have the last one open, which Windows won't write over. */
