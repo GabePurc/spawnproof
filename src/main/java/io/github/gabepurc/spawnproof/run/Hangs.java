@@ -108,7 +108,7 @@ public final class Hangs {
 		return free;
 	}
 
-	private static boolean isJava(ProcessHandle process) {
+	static boolean isJava(ProcessHandle process) {
 		String command = process.info().command().orElse("");
 		String name = command.substring(Math.max(command.lastIndexOf('/'), command.lastIndexOf('\\')) + 1);
 		return name.startsWith("java");

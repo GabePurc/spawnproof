@@ -8,7 +8,8 @@ It's made for mod developers who run several builds at once: a few worktrees, a 
 test run. Each build used to start its games whenever it liked. With Spawnproof, they take turns.
 
 Version 0.5. Works with Fabric Loom and NeoForge ModDevGradle builds. The queue works anywhere Java 17 runs;
-the hidden display is Linux only for now.
+the hidden display is Linux only for now. On Windows the queue, skipping unchanged games and the hang watch work, games
+open their windows, and tests aren't split across games yet.
 
 Spawnproof is growing into a test framework for Minecraft mods. Its first piece is [Spawnproof for Fabric](fabric/README.md):
 a library a mod's client game tests are written with. It records named checks, runs each test on its own, and writes

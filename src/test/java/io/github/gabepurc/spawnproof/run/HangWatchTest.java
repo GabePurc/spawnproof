@@ -99,7 +99,7 @@ class HangWatchTest {
 		assertEquals(Hangs.folder(), kept.getParent());
 		assertTrue(kept.getFileName().toString().matches("\\d{8}-\\d{6}-1\\.20\\.4-forge-runClientGameTestRideCClient"), kept.toString());
 		assertEquals("[00:53:49] Created window\n", Files.readString(kept.resolve("latest.log")));
-		assertEquals("opening the window\n", Files.readString(kept.resolve("console.txt")));
+		assertEquals(List.of("opening the window"), Files.readAllLines(kept.resolve("console.txt")));
 		Map<String, Object> record = Json.parseObject(Files.readString(kept.resolve("hang.json")));
 		assertEquals("horses", record.get("project"));
 		assertEquals(125L, Json.num(record, "quietSeconds", -1));

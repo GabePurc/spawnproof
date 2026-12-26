@@ -85,7 +85,9 @@ class TestHistoryTest {
 		assertEquals(run.resolve("spawnproof"), TestRun.resultsFolder(List.of("java", "-Xmx2G", "Main"), run));
 		assertEquals(run.resolve("out"), TestRun.resultsFolder(List.of("java", "-Dspawnproof.output=out", "Main"), run));
 		Path args = temp.resolve("args.txt");
-		Files.writeString(args, "-Xmx2G\n-Dspawnproof.output=\"/elsewhere/results\"\n-cp a.jar\n");
-		assertEquals(Path.of("/elsewhere/results"), TestRun.resultsFolder(List.of("java", "@" + args, "Main"), run));
+		Path elsewhere = temp.resolve("elsewhere/results");
+		// (A backslash is doubled in an argument file.)
+		Files.writeString(args, "-Xmx2G\n-Dspawnproof.output=\"" + elsewhere.toString().replace("\\", "\\\\") + "\"\n-cp a.jar\n");
+		assertEquals(elsewhere, TestRun.resultsFolder(List.of("java", "@" + args, "Main"), run));
 	}
 }
