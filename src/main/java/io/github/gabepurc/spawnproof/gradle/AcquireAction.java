@@ -51,12 +51,13 @@ final class AcquireAction implements Action<Task> {
 	public void execute(Task task) {
 		String role = this.role.get();
 		if (testRun.get() && task instanceof JavaExec exec) {
-			if (exec.getJavaLauncher().getOrNull() instanceof TestRunLauncher) {
+			String whyNot = TestRunLauncher.standIn(exec);
+			if (whyNot == null) {
 				startTestRun(task, exec, role);
 				service.get().runsIn(task.getPath(), () -> exec.getWorkingDir().toPath());
 				return;
 			}
-			task.getLogger().warn("Spawnproof: {} runs its tests in one game: {}", task.getPath(), TestRunLauncher.whyNot());
+			task.getLogger().warn("Spawnproof: {} runs its tests in one game: {}", task.getPath(), whyNot);
 		}
 		if (Rules.NONE.equals(role)) return;
 		boolean hide = hidden.get() && Rules.TEST.equals(role);
@@ -111,7 +112,7 @@ final class AcquireAction implements Action<Task> {
 		service.get().watch(task, marked, who);
 	}
 
-	/** The test run's settings, for TestRunLauncher's script to pass on (io.github.gabepurc.spawnproof.run.TestRun). */
+	/** The test run's settings, passed on by what stands in for the game (io.github.gabepurc.spawnproof.run.TestRun). */
 	private void startTestRun(Task task, JavaExec exec, String role) {
 		boolean queued = Rules.TEST.equals(role);
 		boolean inRun = System.getenv("SPAWNPROOF_LEASE") != null;

@@ -64,6 +64,44 @@ final class WindowsCommandLines {
 		return found;
 	}
 
+	/**
+	 * The arguments a command line comes to, as a program started with it reads them: apart at spaces, unless they're in
+	 * quotes, with a backslash before a quote that's part of the argument.
+	 */
+	static List<String> words(String commandLine) {
+		List<String> words = new ArrayList<>();
+		StringBuilder word = null;
+		boolean quoted = false;
+		for (int i = 0; i < commandLine.length(); i++) {
+			char c = commandLine.charAt(i);
+			if (!quoted && (c == ' ' || c == '\t')) {
+				if (word != null) words.add(word.toString());
+				word = null;
+				continue;
+			}
+			if (word == null) word = new StringBuilder();
+			int slashes = 0;
+			while (i < commandLine.length() && commandLine.charAt(i) == '\\') {
+				slashes++;
+				i++;
+			}
+			boolean quote = i < commandLine.length() && commandLine.charAt(i) == '"';
+			// Backslashes are only special before a quote: two are one, and an odd one makes the quote an ordinary character.
+			word.append("\\".repeat(quote ? slashes / 2 : slashes));
+			if (quote && slashes % 2 == 0) quoted = !quoted;
+			else if (quote) word.append('"');
+			else if (slashes > 0) i--;
+			else word.append(c);
+		}
+		if (word != null) words.add(word.toString());
+		return words;
+	}
+
+	/** An argument as Java has to be given it to start a program with: it puts quotes round a space, but leaves a quote as it is. */
+	static String escaped(String word) {
+		return word.replaceAll("(\\\\*)\"", "$1$1\\\\\"");
+	}
+
 	/** Asks Windows for these processes' command lines. Null if it didn't answer. */
 	private static Map<Long, String> ask(List<Long> pids) {
 		String which = String.join(" or ", pids.stream().map(pid -> "ProcessId=" + pid).toList());

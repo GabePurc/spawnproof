@@ -79,6 +79,8 @@ final class Game implements Runnable {
 			ProcessBuilder pb = new ProcessBuilder(run.command()).directory(dir.toFile()).redirectErrorStream(true);
 			Map<String, String> env = pb.environment();
 			env.remove("SPAWNPROOF_RUN");
+			env.remove(GameStandIn.JAVA);
+			env.remove(GameStandIn.CLASSPATH);
 			env.put("SPAWNPROOF_DISPATCH", run.socket().toString());
 			env.put("SPAWNPROOF_GAME", Integer.toString(number));
 			env.put("SPAWNPROOF_OUTPUT", output().toString());

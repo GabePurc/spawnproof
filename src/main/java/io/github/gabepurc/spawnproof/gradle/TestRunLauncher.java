@@ -26,6 +26,8 @@ import java.nio.file.Path;
  *
  * <p>The run's settings come in SPAWNPROOF_RUN, which AcquireAction sets as the task starts; without them the script runs the
  * real java, so the game runs on its own as it always did.
+ *
+ * <p>Windows starts no scripts as programs, so there it's done another way: {@link StandInJar}.
  */
 final class TestRunLauncher implements JavaLauncher {
 	private final JavaLauncher delegate;
@@ -64,9 +66,13 @@ final class TestRunLauncher implements JavaLauncher {
 		});
 	}
 
-	/** Why a test game that asked to be split runs in one game after all. */
-	static String whyNot() {
-		return Dirs.isWindows() ? "splitting tests across games works on Linux and macOS so far"
+	/**
+	 * Makes sure the task's java starts a test run, as the task is about to start its game. Null if it does, or why the game
+	 * runs on its own after all.
+	 */
+	static String standIn(JavaExec game) {
+		if (Dirs.isWindows()) return StandInJar.putOn(game);
+		return game.getJavaLauncher().getOrNull() instanceof TestRunLauncher ? null
 			: "the build sets the game's java launcher itself, so Spawnproof can't start the game several times over";
 	}
 
