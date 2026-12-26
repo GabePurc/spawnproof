@@ -9,6 +9,7 @@ import java.util.concurrent.ExecutorService;
 import io.github.gabepurc.spawnproof.Dirs;
 import io.github.gabepurc.spawnproof.Json;
 import io.github.gabepurc.spawnproof.Wire;
+import io.github.gabepurc.spawnproof.StoppedDaemon;
 import io.github.gabepurc.spawnproof.client.Client;
 import io.github.gabepurc.spawnproof.cli.Main;
 import org.gradle.testkit.runner.BuildResult;
@@ -17,6 +18,8 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Spawnproof for Fabric does: it lists its tests, takes them one at a time, and writes each one's results as a part.
  */
 class TestRunFunctionalTest {
+	private static final String NOT_SPLIT = "tests aren't split across games on Windows yet (#50)";
 	@TempDir
 	Path temp;
 	private Path home;
@@ -187,8 +191,8 @@ class TestRunFunctionalTest {
 	}
 
 	@AfterEach
-	void tearDown() {
-		Main.run(new String[] {"stop", "--force"}, new PrintStream(new ByteArrayOutputStream()), new PrintStream(new ByteArrayOutputStream()));
+	void tearDown() throws InterruptedException {
+		StoppedDaemon.in(home);
 		System.clearProperty("spawnproof.home");
 	}
 
@@ -213,6 +217,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void splitsTheTestsAcrossGamesAndMergesTheirResults() throws IOException {
 		BuildResult result = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "-PfakeFailing=c").buildAndFail();
 		Map<String, Object> r = results();
@@ -248,6 +253,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void picksTestsFromTheCommandLineAndRerunsOnlyWhatFailed() throws IOException {
 		runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "-PfakeFailing=b,d").buildAndFail();
 		assertEquals(List.of("a", "b", "c", "d"), names(results()));
@@ -271,6 +277,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void aGameThatCrashesTakesOnlyItsTestWithIt() throws IOException {
 		BuildResult result = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=1", "-Pspawnproof.tests=a,crash,b,c").buildAndFail();
 		Map<String, Object> r = results();
@@ -284,6 +291,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void onCiTheGamesRunWithoutTheQueue() throws IOException {
 		runner(Map.of("CI", "true"), "runClientGameTest", "-Pspawnproof.games=2").build();
 		assertEquals("passed", results().get("status"));
@@ -293,6 +301,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void worksWithTheConfigurationCache() throws IOException {
 		// (Asked for both times: the second is what just passed, and would be left unrun.)
 		runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2", "--configuration-cache", "-Pspawnproof.rerun").build();
@@ -328,6 +337,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void theDaemonServesTheKeptRunsAndALiveStatus() throws IOException {
 		runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2").build();
 		String id = Json.str(KeptRuns.all().get(0), "id");
@@ -366,6 +376,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void aTestRunThatIsWhatLastPassedIsntRunAgain() throws IOException {
 		BuildResult first = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=2").build();
 		assertEquals(4, names(results()).size(), first.getOutput());
@@ -388,6 +399,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void aGameThatStopsMakingProgressIsStoppedByTheRunAndTheRestCarryOn() throws IOException {
 		Files.writeString(home.resolve("config/config.properties"), "slots=2\ndisplay=none\nhangSeconds=2\n");
 		// The game hangs in b, for two minutes if it's left to. Nobody stops it: the run sees for itself.
@@ -418,6 +430,7 @@ class TestRunFunctionalTest {
 	}
 
 	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = NOT_SPLIT)
 	void aStuckGameIsStoppedFromTheQueueAndTheRunCarriesOn() throws Exception {
 		ExecutorService pool = Executors.newSingleThreadExecutor();
 		try {

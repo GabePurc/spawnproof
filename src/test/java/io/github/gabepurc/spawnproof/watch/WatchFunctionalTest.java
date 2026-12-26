@@ -7,6 +7,8 @@ import io.github.gabepurc.spawnproof.Wire;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
@@ -35,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * and a mod repo whose Gradle wrapper is a stand-in too. Its one test fails when the commit has fail.txt; with broken.txt
  * the build fails before it, and with slow.txt it takes a minute. While the home has a file named hold, every build waits.
  */
+@DisabledOnOs(value = OS.WINDOWS, disabledReason = "its stand-ins for Gradle and git are shell scripts, and watching hasn't been tried on Windows yet (#50)")
 class WatchFunctionalTest {
 	@TempDir
 	Path temp;

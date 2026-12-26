@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CompletableFuture;
 import io.github.gabepurc.spawnproof.Json;
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.StoppedDaemon;
 import io.github.gabepurc.spawnproof.cli.Main;
 import io.github.gabepurc.spawnproof.client.Client;
 import org.gradle.testkit.runner.BuildResult;
@@ -55,26 +56,8 @@ class QueueFunctionalTest {
 
 	@AfterEach
 	void tearDown() throws Exception {
-		Main.run(new String[] {"stop", "--force"}, new PrintStream(new ByteArrayOutputStream()), new PrintStream(new ByteArrayOutputStream()));
-		letGo(home.resolve("state/daemon.log"));
+		StoppedDaemon.in(home);
 		System.clearProperty("spawnproof.home");
-	}
-
-	/**
-	 * Waits for the daemon to have closed its log, which it does a moment after it says it has stopped. Windows won't delete a
-	 * file that's still open, nor the test's folder with it.
-	 */
-	private static void letGo(Path log) throws Exception {
-		long deadline = System.currentTimeMillis() + 10_000;
-		while (true) {
-			try {
-				Files.deleteIfExists(log);
-				return;
-			} catch (IOException stillOpen) {
-				if (System.currentTimeMillis() > deadline) return;
-				Thread.sleep(50);
-			}
-		}
 	}
 
 	/** A mod build whose runClientGameTest "game" notes when it ran, and on what display. */
@@ -533,7 +516,7 @@ class QueueFunctionalTest {
 		assertTrue(threads.contains("FakeGame.main"), "the thread dump shows where the game was stuck: " + threads);
 		assertTrue(Files.readString(kept.resolve("console.txt")).contains("opening the window"), "and the last it said");
 
-		assertTrue(history(1).get(0).contains("\"hung\":\"" + kept), "the queue's record of the game says it hung");
+		assertEquals(kept.toString(), Json.parseObject(history(1).get(0)).get("hung"), "the queue's record of the game says it hung");
 		assertTrue(status().contains("it hung, and was stopped (see " + kept + ")"), status());
 	}
 

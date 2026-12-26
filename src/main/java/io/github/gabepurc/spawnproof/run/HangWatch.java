@@ -1,11 +1,12 @@
 package io.github.gabepurc.spawnproof.run;
 
+import io.github.gabepurc.spawnproof.Dirs;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -169,15 +170,17 @@ public final class HangWatch implements AutoCloseable {
 
 	/** This process's descendants whose command line has {@code marker} in it: how a build finds the game it started. */
 	public static List<ProcessHandle> marked(String marker) {
-		List<ProcessHandle> found = new ArrayList<>();
-		ProcessHandle.current().descendants().forEach(p -> {
-			if (commandLine(p).contains(marker)) found.add(p);
-		});
-		return found;
+		List<ProcessHandle> started = ProcessHandle.current().descendants().toList();
+		if (Dirs.isWindows()) {
+			Map<ProcessHandle, String> commandLines = WindowsCommandLines.of(started);
+			return started.stream().filter(p -> commandLines.getOrDefault(p, "").contains(marker)).toList();
+		}
+		return started.stream().filter(p -> commandLine(p).contains(marker)).toList();
 	}
 
 	/** A process's whole command line, as far as this system tells it; empty if it doesn't. */
 	static String commandLine(ProcessHandle process) {
+		if (Dirs.isWindows()) return WindowsCommandLines.of(List.of(process)).getOrDefault(process, "");
 		// Linux says all of it here. Java's own reading of it stops at a page, which a game's command line can outrun.
 		Path proc = Path.of("/proc", Long.toString(process.pid()), "cmdline");
 		try {

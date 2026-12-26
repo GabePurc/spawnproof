@@ -6,7 +6,16 @@ on:
   pull_request:
 
 jobs:
+  # The check main asks for, by this name: it passes when both systems' do.
   build:
+    needs: [linux, windows]
+    # (Without this it would be skipped when one of them fails, and a skipped check counts as passed.)
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[ "${{ needs.linux.result }}" = success ] && [ "${{ needs.windows.result }}" = success ]'
+
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +30,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
+          path: build/reports/tests/
+
+  # The queue, the plugin and the command on Windows. (The Fabric half is built the same everywhere, so Linux does that.)
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-windows
           path: build/reports/tests/
 
   # The dashboard app (dashboard/) is built apart from Gradle, with cargo, against the web view libraries Tauri needs.
