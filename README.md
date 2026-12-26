@@ -8,8 +8,8 @@ It's made for mod developers who run several builds at once: a few worktrees, a 
 test run. Each build used to start its games whenever it liked. With Spawnproof, they take turns.
 
 Version 0.5. Works with Fabric Loom and NeoForge ModDevGradle builds. The queue works anywhere Java 17 runs;
-the hidden display is Linux only for now. On Windows the queue, skipping unchanged games and the hang watch work, games
-open their windows, and tests aren't split across games yet.
+the hidden display is Linux only for now. On Windows games open their windows, and
+watching pull requests (`spawnproof watch`) isn't supported yet.
 
 Spawnproof is growing into a test framework for Minecraft mods. Its first piece is [Spawnproof for Fabric](fabric/README.md):
 a library a mod's client game tests are written with. It records named checks, runs each test on its own, and writes
@@ -168,7 +168,7 @@ Gradle itself, in a build with the plugin:
 What it needs and how it goes:
 
 - The tests are written with [Spawnproof for Fabric](fabric/README.md), and the game task is a `JavaExec`: Loom's
-  `runClientGameTest` and the runs made like it. Linux and macOS for now, not Windows.
+  `runClientGameTest` and the runs made like it. On Windows the game's Java has to be 17 or newer.
 - Never more games than tests, and a game that's still waiting for its slot when every test is taken doesn't start.
 - The task's Gradle `timeout` applies to each game, counted from when that game starts.
 - Past times and failures are kept in Spawnproof's state folder (`tests/`), since Loom clears the run folder before every
@@ -426,10 +426,12 @@ nothing against GitHub's rate limit. A new commit is fetched into the repo's clo
 tested by running the mod's Gradle wrapper as `spawnproof test` does, with `SPAWNPROOF_RESULTS_LOG` naming a file each test
 run adds the place of its results to. What each pull request came to is kept in `prs.json` beside the clone.
 
-A test run (`spawnproof test`) swaps the game task's java for a small script, so it gets the game's command line just as the
-build made it, classpath and all. The script starts the run, which waits for a slot for each game and starts the command
-once for each. Each game says which tests it found and asks the run for one at a time, over a socket of the run's own.
-After each test it writes that test's results as a part (`parts/` in its results folder), and the run merges the parts.
+A test run (`spawnproof test`) swaps the game task's java for a small script, so it gets the game's command line just as
+the build made it, classpath and all. (Windows can't start a script that way. There the game's java is given a Java
+agent, which takes over before the game starts, and the run asks Windows for the command line.) The script starts the
+run, which waits for a slot for each game and starts the command once for each. Each game says which tests it found and
+asks the run for one at a time, over a socket of the run's own. After each test it writes that test's results as a part
+(`parts/` in its results folder), and the run merges the parts.
 
 ## Building
 

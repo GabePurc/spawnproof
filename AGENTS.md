@@ -56,8 +56,8 @@ While working, run only what the change touches. CI runs the whole build on ever
 - `./gradlew build` builds both halves and runs the unit tests and the plugin's functional tests. The functional tests
   start real daemons and Gradle builds in temporary folders (`SPAWNPROOF_HOME`), apart from the machine's own queue.
   One class: `./gradlew :test --tests '*SchedulerTest'`.
-- On Windows, `./gradlew :test` passes, leaving out the tests of what doesn't work there yet (#50): splitting tests across
-  games, watching pull requests. CI runs it on Windows too, and the `build` check wants both. The dashboard doesn't compile
+- On Windows, `./gradlew :test` passes, leaving out what doesn't work there yet (#50): hidden games, watching pull
+  requests. CI runs it on Windows too, and the `build` check wants both. The dashboard doesn't compile
   on Windows: leave it to CI.
 - Give `--tests` whole class names on Windows: `gradlew` turns a pattern that matches files in the folder into their names.
 - `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game. CI runs no game, so run it
@@ -69,7 +69,7 @@ While working, run only what the change touches. CI runs the whole build on ever
     anyway.
 - `java -jar ../build/libs/spawnproof-<version>.jar test --games 2`, in `fabric/` after `./gradlew build`, runs that
   self-test across two games with this checkout's plugin. It queues on the machine's daemon, which then runs this build
-  until another replaces it. Splitting tests across games is off on Windows (#50).
+  until another replaces it.
 - `cargo test` and `cargo clippy --all-targets -- -D warnings` in `dashboard/` check the dashboard app, apart from Gradle.
   On Linux it needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `libxdo-dev`. Its window can be looked at
   in a browser by standing in for `window.__TAURI__` with sample data. Only CI compiles its macOS-only lines.

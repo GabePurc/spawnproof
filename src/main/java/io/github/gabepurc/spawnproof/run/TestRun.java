@@ -87,12 +87,16 @@ public final class TestRun {
 		this.history = TestHistory.load(String.valueOf(settings.get("project")), String.valueOf(settings.get("task")), String.valueOf(settings.get("dir")));
 	}
 
-	/** {@code TestRun <java> <the game's arguments...>}, with the run's settings in SPAWNPROOF_RUN. */
+	/**
+	 * {@code TestRun <java> <the game's arguments...>}, with the run's settings in SPAWNPROOF_RUN. Or {@code --for-parent}, when
+	 * what started it is the game's own java standing in for the game ({@link GameStandIn}): the command is then that one's.
+	 */
 	public static void main(String[] args) {
 		int code;
 		try {
 			Map<String, Object> settings = Json.parseObject(System.getenv("SPAWNPROOF_RUN"));
-			code = new TestRun(List.of(args), settings, Path.of("").toAbsolutePath()).run();
+			List<String> command = List.of(args).equals(List.of(GameStandIn.FOR_PARENT)) ? parentsCommand() : List.of(args);
+			code = new TestRun(command, settings, Path.of("").toAbsolutePath()).run();
 		} catch (Throwable e) {
 			System.out.println("[spawnproof] the test run failed: " + e);
 			e.printStackTrace(System.out);
@@ -100,6 +104,21 @@ public final class TestRun {
 		}
 		System.out.flush();
 		System.exit(code);
+	}
+
+	/**
+	 * The command line of the stand-in that started this run, without the stand-in. The run also ends when it does: stopping a
+	 * task on Windows ends its process there and then, with no chance to say so, and the games would be left running.
+	 */
+	private static List<String> parentsCommand() throws IOException {
+		ProcessHandle parent = ProcessHandle.current().parent().orElseThrow(() -> new IOException("what stood in for the game has gone"));
+		parent.onExit().thenRun(() -> System.exit(1));
+		List<String> command = new ArrayList<>();
+		for (String word : WindowsCommandLines.words(HangWatch.commandLine(parent))) {
+			if (!(word.startsWith("-javaagent:") && word.endsWith(GameStandIn.JAR))) command.add(WindowsCommandLines.escaped(word));
+		}
+		if (command.isEmpty()) throw new IOException("Windows didn't tell the game's command line");
+		return command;
 	}
 
 	int run() throws IOException, InterruptedException {
