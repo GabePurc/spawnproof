@@ -3,6 +3,7 @@ package io.github.gabepurc.spawnproof.gradle;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CompletableFuture;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 import io.github.gabepurc.spawnproof.Json;
 import io.github.gabepurc.spawnproof.Dirs;
 import io.github.gabepurc.spawnproof.StoppedDaemon;
@@ -14,6 +15,7 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,6 +40,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Real builds against a real daemon, in a home of their own (SPAWNPROOF_HOME) so the machine's queue is left alone. */
@@ -594,7 +597,7 @@ class QueueFunctionalTest {
 	}
 
 	@Test
-	@EnabledOnOs(OS.LINUX)
+	@DisabledOnOs(OS.MAC)
 	void aProductionRunStartsThroughTheHidingScript() throws Exception {
 		Path a = productionRunProject("mod-a", "");
 		BuildResult result = runner(a, Map.of(), "auditClientMixins").build();
@@ -604,7 +607,7 @@ class QueueFunctionalTest {
 	}
 
 	@Test
-	@EnabledOnOs(OS.LINUX)
+	@DisabledOnOs(OS.MAC)
 	void aProductionRunWithItsOwnLauncherIsHiddenToo() throws Exception {
 		Path a = productionRunProject("mod-a", OWN_LAUNCHER);
 		BuildResult result = runner(a, Map.of(), "auditClientMixins", "--configuration-cache").build();
@@ -618,7 +621,7 @@ class QueueFunctionalTest {
 	}
 
 	@Test
-	@EnabledOnOs(OS.LINUX)
+	@DisabledOnOs(OS.MAC)
 	void aVisibleProductionRunKeepsItsOwnJava() throws Exception {
 		Path a = productionRunProject("mod-a", OWN_LAUNCHER);
 		BuildResult result = runner(a, Map.of(), "auditClientMixins", "-Pspawnproof.visible").build();
@@ -627,7 +630,7 @@ class QueueFunctionalTest {
 	}
 
 	@Test
-	@EnabledOnOs(OS.LINUX)
+	@DisabledOnOs(OS.MAC)
 	void aProductionRunThatCantBeHiddenSaysSo() throws Exception {
 		Path a = productionRunProject("mod-a", OWN_LAUNCHER + "\n\tjavaLauncher.disallowChanges()");
 		BuildResult result = runner(a, Map.of(), "auditClientMixins").build();
@@ -635,6 +638,60 @@ class QueueFunctionalTest {
 		assertFalse(gameJava(result).startsWith(home.toString()), result.getOutput());
 		assertTrue(Files.exists(a.resolve("ran.txt")), "the game still ran");
 		assertTrue(String.join("\n", history(1)).contains("\"hidden\":false"), history(1).toString());
+	}
+
+	/** A mod build whose "game" notes the desktop it's on, by way of the program that puts games on one. */
+	private Path desktopProject(String taskLines) throws IOException {
+		Files.writeString(home.resolve("config/config.properties"), "slots=1\n");
+		Path a = project("mod-a", true, 0, "\targs '" + HiddenDesktop.program().toString().replace('\\', '/') + "'\n" + taskLines);
+		Files.writeString(a.resolve("src/main/java/FakeGame.java"), String.join("\n",
+			"public class FakeGame {",
+			"\tpublic static void main(String[] args) throws Exception {",
+			"\t\tnew ProcessBuilder(args[1], \"--check\").redirectOutput(new java.io.File(args[0])).start().waitFor();",
+			"\t}",
+			"}",
+			""));
+		return a;
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void aTestGameIsOnTheHiddenDesktop() throws Exception {
+		Path a = desktopProject("");
+		for (int i = 0; i < 2; i++) {
+			BuildResult result = runner(a, Map.of(), "runClientGameTest", "--configuration-cache", "-Pspawnproof.rerun").build();
+			assertEquals(HiddenDesktop.NAME, Files.readString(a.resolve("ran.txt")).strip(), result.getOutput());
+			assertEquals(i > 0, result.getOutput().contains("Reusing configuration cache"), result.getOutput());
+			Files.delete(a.resolve("ran.txt"));
+		}
+		assertTrue(status().contains("hidden display " + HiddenDesktop.NAME), status());
+		runner(a, Map.of(), "runClientGameTest", "-Pspawnproof.visible").build();
+		assertNotEquals(HiddenDesktop.NAME, Files.readString(a.resolve("ran.txt")).strip());
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void aGameWhoseJavaIsSetAnotherWayIsHiddenToo() throws Exception {
+		String java = Path.of(System.getProperty("java.home"), "bin", "java.exe").toString().replace('\\', '/');
+		Path a = desktopProject("\texecutable = '" + java + "'");
+		BuildResult result = runner(a, Map.of(), "runClientGameTest").build();
+		assertEquals(HiddenDesktop.NAME, Files.readString(a.resolve("ran.txt")).strip(), result.getOutput());
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void aHiddenGameThatHangsIsStoppedAndExplained() throws Exception {
+		Path a = desktopProject("");
+		Files.writeString(home.resolve("config/config.properties"), "slots=1\nhangSeconds=2\n");
+		Path game = a.resolve("src/main/java/FakeGame.java");
+		Files.writeString(game, Files.readString(game).replace("waitFor();", "waitFor();\nThread.sleep(60_000);"));
+		BuildResult result = runner(a, Map.of(), "runClientGameTest").buildAndFail();
+		assertTrue(result.getOutput().contains("game stopped making progress"), result.getOutput());
+		List<Map<String, Object>> processes = Json.list(Json.parseObject(Files.readString(hang().resolve("hang.json"))), "processes");
+		assertEquals(1, processes.size(), "only the game itself: " + processes);
+		assertTrue(Files.readString(hang().resolve(Json.str(processes.get(0), "threads"))).contains("FakeGame.main"), "its own threads");
+		long pid = Json.num(processes.get(0), "pid", -1);
+		assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "the game was left running");
 	}
 
 	@Test

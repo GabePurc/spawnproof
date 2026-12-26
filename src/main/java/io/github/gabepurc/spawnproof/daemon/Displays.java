@@ -1,6 +1,7 @@
 package io.github.gabepurc.spawnproof.daemon;
 
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,6 +29,7 @@ final class Displays {
 	record Info(String name, String kind) {}
 
 	private static final Path X_SOCKETS = Path.of("/tmp/.X11-unix");
+	private static final String OFF = "off: games show on the desktop (spawnproof config display auto)";
 	private final DaemonConfig config;
 	private final Path stateDir;
 	private Process process;
@@ -35,6 +37,8 @@ final class Displays {
 	private String kind;
 	private String renderer;
 	private String note = "starts with the first hidden game";
+	/** On Windows there's no program to keep running: the display is a desktop, which is there while games are on it. */
+	private boolean desktop;
 	private long lastUse;
 
 	Displays(DaemonConfig config, Path stateDir) {
@@ -47,8 +51,9 @@ final class Displays {
 		lastUse = System.currentTimeMillis();
 		if (process != null && process.isAlive() && name != null && Files.exists(xSocket(name))) return new Info(name, kind);
 		stopLocked();
+		if (Dirs.isWindows()) return ensureDesktop();
 		if (!Dirs.isLinux()) {
-			note = "hidden displays work on Linux only";
+			note = "hidden displays work on Linux and Windows only";
 			return null;
 		}
 		List<String> order = switch (config.display) {
@@ -58,7 +63,7 @@ final class Displays {
 			default -> List.of();
 		};
 		if (order.isEmpty()) {
-			note = "off: games show on the desktop (spawnproof config display auto)";
+			note = OFF;
 			return null;
 		}
 		List<String> problems = new ArrayList<>();
@@ -87,11 +92,33 @@ final class Displays {
 		return null;
 	}
 
+	/** Windows' hidden desktop ({@link HiddenDesktop}). (weston and Xvfb are Linux's; any setting but none means this here.) */
+	private Info ensureDesktop() {
+		if (config.display.equals("none")) {
+			note = OFF;
+			return null;
+		}
+		try {
+			HiddenDesktop.program();
+			Files.createDirectories(Dirs.displayFile().getParent());
+			Files.writeString(Dirs.displayFile(), HiddenDesktop.NAME);
+			name = HiddenDesktop.NAME;
+			kind = "a desktop of its own";
+			desktop = true;
+			note = null;
+			return new Info(name, kind);
+		} catch (IOException e) {
+			note = "no hidden desktop, so games show on yours: " + e.getMessage();
+			Daemon.log(note);
+			return null;
+		}
+	}
+
 	synchronized void stopIfIdle(boolean inUse, long idleMs) {
 		long now = System.currentTimeMillis();
 		if (inUse) {
 			lastUse = now;
-		} else if (process != null && now - lastUse > idleMs) {
+		} else if ((process != null || desktop) && now - lastUse > idleMs) {
 			Daemon.log("closing hidden display " + name + ": no game has used it for a while");
 			stopLocked();
 			note = "closed while idle; starts again with the next hidden game";
@@ -100,7 +127,7 @@ final class Displays {
 
 	/** Called on a settings change: an idle display closes now so the next game gets the new kind or size. */
 	synchronized void restartWhenIdle(boolean inUse) {
-		if (!inUse && process != null) {
+		if (!inUse && (process != null || desktop)) {
 			stopLocked();
 			note = "starts with the next hidden game";
 		}
@@ -112,7 +139,7 @@ final class Displays {
 
 	synchronized Map<String, Object> describe() {
 		Map<String, Object> m = new LinkedHashMap<>();
-		boolean up = process != null && process.isAlive();
+		boolean up = desktop || process != null && process.isAlive();
 		m.put("mode", config.display);
 		m.put("up", up);
 		if (up) {
@@ -167,6 +194,7 @@ final class Displays {
 			}
 		}
 		process = null;
+		desktop = false;
 		name = null;
 		kind = null;
 		renderer = null;

@@ -1,6 +1,7 @@
 package io.github.gabepurc.spawnproof.gradle;
 
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 import org.gradle.api.Task;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.provider.Property;
@@ -26,6 +27,8 @@ import java.util.HexFormat;
  * their own, so DISPLAY can't be set on them. Instead their java is a small script that sets it from the hidden display's
  * file, then runs the real java: the one the task was going to use, whether that's Loom's default (the project's toolchain)
  * or one the build chose itself, as a mod does to run each Minecraft version on the Java its players use.
+ *
+ * <p>Windows starts no scripts as programs, so there it's a small program ({@link HiddenDesktop}).
  */
 final class HiddenLauncher implements JavaLauncher {
 	private final JavaLauncher delegate;
@@ -47,8 +50,8 @@ final class HiddenLauncher implements JavaLauncher {
 			return true;
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			Throwable cause = e instanceof InvocationTargetException && e.getCause() != null ? e.getCause() : e;
-			task.getLogger().warn("Spawnproof: couldn't put {} on the hidden display, so its window opens on your desktop ({}). "
-				+ "`spawnproof run -- <your gradle command>` hides everything the command starts.", task.getPath(), cause.toString());
+			task.getLogger().warn("Spawnproof: couldn't put {} on the hidden display, so its window opens on your desktop ({})."
+				+ (Dirs.isWindows() ? "" : " `spawnproof run -- <your gradle command>` hides everything the command starts."), task.getPath(), cause.toString());
 			return false;
 		}
 	}
@@ -62,7 +65,14 @@ final class HiddenLauncher implements JavaLauncher {
 	@Override
 	@Internal
 	public RegularFile getExecutablePath() {
-		return new WrapperFile(wrapperFor(delegate.getExecutablePath().getAsFile().toPath()).toFile());
+		RegularFile real = delegate.getExecutablePath();
+		if (!Dirs.isWindows()) return new WrapperFile(wrapperFor(real.getAsFile().toPath()).toFile());
+		try {
+			return new WrapperFile(HiddenDesktop.java(real.getAsFile().toPath()).toFile());
+		} catch (IOException e) {
+			// The real java, then: the daemon says why games can't be hidden, having tried the same.
+			return new WrapperFile(real.getAsFile());
+		}
 	}
 
 	/** Loom hands this to Gradle's commandLine, which reads it with toString: so that must be the path. */

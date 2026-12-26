@@ -1,5 +1,7 @@
 package io.github.gabepurc.spawnproof.run;
 
+import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 import io.github.gabepurc.spawnproof.Processes;
 import io.github.gabepurc.spawnproof.client.Client;
 
@@ -76,7 +78,7 @@ final class Game implements Runnable {
 			lease = run.queued() ? acquire() : null;
 			if (!run.starting(this)) return;
 			run.copyRunFolder(dir);
-			ProcessBuilder pb = new ProcessBuilder(run.command()).directory(dir.toFile()).redirectErrorStream(true);
+			ProcessBuilder pb = new ProcessBuilder(new ArrayList<>(run.command())).directory(dir.toFile()).redirectErrorStream(true);
 			Map<String, String> env = pb.environment();
 			env.remove("SPAWNPROOF_RUN");
 			env.remove(GameStandIn.JAVA);
@@ -85,7 +87,10 @@ final class Game implements Runnable {
 			env.put("SPAWNPROOF_GAME", Integer.toString(number));
 			env.put("SPAWNPROOF_OUTPUT", output().toString());
 			String display = lease != null && lease.display != null ? lease.display : run.outerDisplay();
-			if (run.hidden() && display != null) {
+			boolean onDesktop = run.hidden() && display != null && Dirs.isWindows();
+			if (onDesktop) {
+				pb.command().addAll(0, List.of(HiddenDesktop.program().toString(), display));
+			} else if (run.hidden() && display != null) {
 				env.put("DISPLAY", display);
 				env.remove("WAYLAND_DISPLAY");
 				env.put("XDG_SESSION_TYPE", "x11");
@@ -110,7 +115,9 @@ final class Game implements Runnable {
 			watch = HangWatch.start("game " + number, new HangWatch.Game() {
 				@Override
 				public List<ProcessHandle> processes() {
-					return p.isAlive() ? List.of(p.toHandle()) : List.of();
+					if (!p.isAlive()) return List.of();
+					// (On a hidden desktop, the game is started by what put it there.)
+					return onDesktop ? p.children().toList() : List.of(p.toHandle());
 				}
 
 				@Override

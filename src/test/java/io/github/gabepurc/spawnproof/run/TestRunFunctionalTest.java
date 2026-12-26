@@ -8,6 +8,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import io.github.gabepurc.spawnproof.Dirs;
+import io.github.gabepurc.spawnproof.HiddenDesktop;
 import io.github.gabepurc.spawnproof.Json;
 import io.github.gabepurc.spawnproof.Wire;
 import io.github.gabepurc.spawnproof.StoppedDaemon;
@@ -66,6 +67,8 @@ class TestRunFunctionalTest {
 				if (!Files.isRegularFile(Path.of("setup.txt"))) throw new IllegalStateException("the build's setup wasn't copied in");
 				String socket = System.getenv("SPAWNPROOF_DISPATCH");
 				int game = Integer.parseInt(System.getenv("SPAWNPROOF_GAME"));
+				String where = System.getProperty("fake.where", "");
+				if (!where.isEmpty()) new ProcessBuilder(where, "--check").redirectOutput(new File("where.txt")).start().waitFor();
 				Path out = Path.of(System.getenv("SPAWNPROOF_OUTPUT"));
 				List<String> all = List.of("a", "crash", "b", "c", "d");
 				String asked = System.getProperty("spawnproof.tests", "");
@@ -160,6 +163,7 @@ class TestRunFunctionalTest {
 			"\tworkingDir = runFolder",
 			"\tsystemProperty 'fake.failing', findProperty('fakeFailing') ?: ''",
 			"\tsystemProperty 'fake.stuck', findProperty('fakeStuck') ?: ''",
+			"\tsystemProperty 'fake.where', findProperty('fakeWhere') ?: ''",
 			"\tdoFirst {",
 			"\t\trunFolder.mkdirs()",
 			"\t\tnew File(runFolder, 'setup.txt').text = 'what the build puts in the run folder'",
@@ -444,6 +448,20 @@ class TestRunFunctionalTest {
 			build.get(60, TimeUnit.SECONDS);
 		} finally {
 			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void theGamesAreOnTheHiddenDesktopAndStillWatched() throws Exception {
+		Files.writeString(home.resolve("config/config.properties"), "slots=2\nhangSeconds=2\n");
+		BuildResult result = runner(Map.of(), "runClientGameTest", "-Pspawnproof.games=1", "-PfakeStuck=b",
+			"-PfakeWhere=" + HiddenDesktop.program()).buildAndFail();
+		assertEquals(HiddenDesktop.NAME, Files.readString(project.resolve("run/games/1/where.txt")).strip(), result.getOutput());
+		assertTrue(result.getOutput().contains("game 1 stopped making progress"), result.getOutput());
+		try (var hangs = Files.walk(home.resolve("state/hangs"))) {
+			Path threads = hangs.filter(f -> f.getFileName().toString().startsWith("threads-")).findFirst().orElseThrow();
+			assertTrue(Files.readString(threads).contains("FakeGame.main"), "the thread dump is the game's");
 		}
 	}
 

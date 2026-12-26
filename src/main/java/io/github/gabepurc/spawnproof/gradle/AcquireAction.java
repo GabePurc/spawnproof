@@ -1,5 +1,6 @@
 package io.github.gabepurc.spawnproof.gradle;
 
+import io.github.gabepurc.spawnproof.Dirs;
 import io.github.gabepurc.spawnproof.Git;
 import io.github.gabepurc.spawnproof.Json;
 import io.github.gabepurc.spawnproof.run.TestRun;
@@ -141,7 +142,10 @@ final class AcquireAction implements Action<Task> {
 
 	/** Production runs can't take an environment; HiddenLauncher's wrapper reads the display for them. */
 	private static void useDisplay(Task task, String display) {
-		if (task instanceof JavaExec exec) {
+		if (task instanceof JavaExec exec && Dirs.isWindows()) {
+			String whyNot = StandInJar.hide(exec, display);
+			if (whyNot != null) task.getLogger().warn("Spawnproof: {}'s game shows on your desktop: {}", task.getPath(), whyNot);
+		} else if (task instanceof JavaExec exec) {
 			exec.environment("DISPLAY", display);
 			exec.getEnvironment().remove("WAYLAND_DISPLAY");
 			exec.environment("XDG_SESSION_TYPE", "x11");

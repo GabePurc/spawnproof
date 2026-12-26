@@ -71,7 +71,7 @@ final class TestRunLauncher implements JavaLauncher {
 	 * runs on its own after all.
 	 */
 	static String standIn(JavaExec game) {
-		if (Dirs.isWindows()) return StandInJar.putOn(game);
+		if (Dirs.isWindows()) return StandInJar.splitTests(game);
 		return game.getJavaLauncher().getOrNull() instanceof TestRunLauncher ? null
 			: "the build sets the game's java launcher itself, so Spawnproof can't start the game several times over";
 	}
