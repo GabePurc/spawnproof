@@ -38,7 +38,9 @@ class WindowsInstallTest {
 		if (Files.isRegularFile(bash)) terminals.add(List.of(bash.toString(), "-c", "spawnproof pr nonsense"));
 		for (List<String> terminal : terminals) {
 			ProcessBuilder pb = new ProcessBuilder(terminal).redirectErrorStream(true);
-			pb.environment().merge("PATH", bin.toString(), (path, added) -> added + ";" + path);
+			// (Often it's called Path, and Java would take PATH for another variable. Given both, Git Bash reads the wrong one.)
+			String name = pb.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst().orElse("PATH");
+			pb.environment().merge(name, bin.toString(), (path, added) -> added + ";" + path);
 			Process p = pb.start();
 			p.getOutputStream().close();
 			String said = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
