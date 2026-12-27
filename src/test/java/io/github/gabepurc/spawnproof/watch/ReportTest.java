@@ -92,6 +92,7 @@ class ReportTest {
 		assertTrue(comment.contains("`~/state/results.json`"), "home folders are written from ~: " + comment);
 		assertFalse(comment.contains(home + "/"), comment);
 		assertTrue(comment.contains("The build's console: `~/state/pr.log`"), comment);
+		assertEquals("in ~\\AppData\\pr.log", Report.tilde("in " + home + "\\AppData\\pr.log"), "as Windows writes them");
 	}
 
 	@Test

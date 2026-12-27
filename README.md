@@ -8,8 +8,7 @@ It's made for mod developers who run several builds at once: a few worktrees, a 
 test run. Each build used to start its games whenever it liked. With Spawnproof, they take turns.
 
 Version 0.5. Works with Fabric Loom and NeoForge ModDevGradle builds. The queue works anywhere Java 17 runs;
-games are hidden on Linux and Windows, not on macOS yet. On Windows, watching pull requests (`spawnproof watch`) isn't
-supported yet.
+games are hidden on Linux and Windows, not on macOS yet.
 
 Spawnproof is growing into a test framework for Minecraft mods. Its first piece is [Spawnproof for Fabric](fabric/README.md):
 a library a mod's client game tests are written with. It records named checks, runs each test on its own, and writes
@@ -263,11 +262,13 @@ How it goes:
 - Your machine asks GitHub; nothing needs to reach your machine from the internet. While it's off, a pull request's check
   waits. Spawnproof catches up when it starts again, and tests again whatever it was in the middle of.
 - It signs in to GitHub as you, with the token `gh auth token` gives ([GitHub CLI](https://cli.github.com/)), or a token
-  in `~/.config/spawnproof/github-token`. It needs write access to the repo, to set statuses and comment; `spawnproof
-  watch` checks for that first.
+  in `~/.config/spawnproof/github-token` (on Windows, `%LOCALAPPDATA%\spawnproof\github-token`). It needs write access to
+  the repo, to set statuses and comment; `spawnproof watch` checks for that first. Git fetches with its own sign-in, and
+  is never left asking for one: a repo it can't get at fails the test, and says so.
 - The daemon stays running while it watches anything, instead of stopping after an idle hour, and a build with an older
   Spawnproof uses it as it is rather than swapping in its own version. `spawnproof stop` needs `--force` while anything is
   watched. On Linux, `spawnproof install --service` adds a systemd user service that starts it when you log in, too.
+  Elsewhere, `spawnproof start` or any build that uses it gets it going again after you've logged out or restarted.
 - `spawnproof status` lists what's watched, what's being tested, and what each pull request came to.
 - GitHub's own CI is left as it is: it goes on running what it runs, and a build on CI still runs its games directly.
 
@@ -420,7 +421,7 @@ terminal can't take other builds' games with it). It exits after an hour with no
 A daemon of another version is replaced once it has nothing running.
 
 Settings live in `~/.config/spawnproof/config.properties`; logs and history (one JSON line per game) in
-`~/.local/state/spawnproof/`.
+`~/.local/state/spawnproof/`. On Windows, all of it is in `%LOCALAPPDATA%\spawnproof`.
 
 A test game is watched for signs of life from when it starts until its task is done: by its build, which finds the game's
 processes by a mark it put on their command line, or by the test run that started it. Processor time counts as life, and

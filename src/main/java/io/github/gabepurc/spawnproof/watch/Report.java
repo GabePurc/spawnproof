@@ -141,6 +141,6 @@ final class Report {
 	/** A path under the home folder written from ~, so a public pull request doesn't show more of the machine than it needs. */
 	static String tilde(String text) {
 		String home = System.getProperty("user.home");
-		return home == null || home.length() < 2 ? text : text.replace(home + "/", "~/");
+		return home == null || home.length() < 2 ? text : text.replace(home + "/", "~/").replace(home + "\\", "~\\");
 	}
 }

@@ -1,18 +1,16 @@
 package io.github.gabepurc.spawnproof.daemon;
 
 import io.github.gabepurc.spawnproof.Json;
+import io.github.gabepurc.spawnproof.StandInWrapper;
 import io.github.gabepurc.spawnproof.run.KeptRuns;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,11 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Reruns, with a stand-in for the mod's Gradle wrapper: it notes what it was asked to run, waits while its folder has a
- * file named hold, and fails if there's one named fail.txt.
- */
-@EnabledOnOs({OS.LINUX, OS.MAC})
+/** Reruns, with a stand-in for the mod's Gradle wrapper (RerunBuild). */
 class RerunsTest {
 	@TempDir
 	Path temp;
@@ -40,14 +34,7 @@ class RerunsTest {
 		System.setProperty("spawnproof.home", home.toString());
 		mod = temp.resolve("mod");
 		Files.createDirectories(mod);
-		Files.writeString(mod.resolve("gradlew"), String.join("\n",
-			"#!/bin/sh",
-			"echo \"fake gradle $*\"",
-			"echo \"$*\" > args.txt",
-			"while [ -f hold ]; do sleep 0.1; done",
-			"[ ! -f fail.txt ]",
-			""));
-		Files.setPosixFilePermissions(mod.resolve("gradlew"), PosixFilePermissions.fromString("rwxr-xr-x"));
+		StandInWrapper.in(mod, RerunBuild.class);
 		reruns = new Reruns(message -> {}, home.resolve("state/watch"));
 	}
 

@@ -56,9 +56,8 @@ While working, run only what the change touches. CI runs the whole build on ever
 - `./gradlew build` builds both halves and runs the unit tests and the plugin's functional tests. The functional tests
   start real daemons and Gradle builds in temporary folders (`SPAWNPROOF_HOME`), apart from the machine's own queue.
   One class: `./gradlew :test --tests '*SchedulerTest'`.
-- On Windows, `./gradlew :test` passes, leaving out what doesn't work there yet (#50): watching pull requests.
-  CI runs it on Windows too, and the `build` check wants both. The dashboard doesn't compile
-  on Windows: leave it to CI.
+- On Windows, `./gradlew :test` passes, and CI runs it there too: the `build` check wants both. The dashboard doesn't
+  compile on Windows (#50): leave it to CI.
 - Give `--tests` whole class names on Windows: `gradlew` turns a pattern that matches files in the folder into their names.
 - `./gradlew :fabric:runClientGameTest` runs Spawnproof for Fabric's self-test in a real game. CI runs no game, so run it
   here when the runtime changes. Results land in `fabric/build/run/clientGameTest/spawnproof/`.

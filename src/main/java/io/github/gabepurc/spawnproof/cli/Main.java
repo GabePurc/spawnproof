@@ -554,7 +554,10 @@ public final class Main {
 		out.println("- To require it before merging: on GitHub, add \"spawnproof\" to the branch's required status checks.");
 		out.println("- Pull requests from forks are tested only when you ask: spawnproof pr <number>.");
 		out.println("- The tests run in a clone of its own: " + Json.str(reply, "dir"));
-		if (!Files.isRegularFile(serviceFile())) {
+		if (!Dirs.isLinux()) {
+			out.println("- Spawnproof stays running while it watches anything. After you've logged out or restarted, spawnproof start (or any "
+				+ "build that uses it) gets it watching again.");
+		} else if (!Files.isRegularFile(serviceFile())) {
 			out.println("- Spawnproof stays running while it watches anything. To start it when you log in, too: spawnproof install --service");
 		}
 		return 0;
