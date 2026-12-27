@@ -3,21 +3,22 @@ package io.github.gabepurc.spawnproof.watch;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.gabepurc.spawnproof.Json;
+import io.github.gabepurc.spawnproof.StandInWrapper;
+import io.github.gabepurc.spawnproof.StoppedDaemon;
 import io.github.gabepurc.spawnproof.Wire;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,10 +35,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Watching a repo, end to end: the spawnproof command and a real daemon in a home of their own, a stand-in for GitHub's API,
- * and a mod repo whose Gradle wrapper is a stand-in too. Its one test fails when the commit has fail.txt; with broken.txt
- * the build fails before it, and with slow.txt it takes a minute. While the home has a file named hold, every build waits.
+ * and a mod repo whose Gradle wrapper is a stand-in too (WatchedBuild says what a commit can have it do). While the home has a
+ * file named hold, every build waits.
  */
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "its stand-ins for Gradle and git are shell scripts, and watching hasn't been tried on Windows yet (#50)")
 class WatchFunctionalTest {
 	@TempDir
 	Path temp;
@@ -45,30 +45,6 @@ class WatchFunctionalTest {
 	private Path bare;
 	private Path work;
 	private FakeGitHub github;
-
-	private static final String GRADLEW = """
-		#!/bin/sh
-		# A stand-in for a mod's Gradle wrapper, running its one test.
-		echo "fake gradle $*"
-		if [ -f slow.txt ]; then sleep 60; fi
-		while [ -f "$SPAWNPROOF_HOME/hold" ]; do sleep 0.1; done
-		if [ -f broken.txt ]; then
-			echo "* What went wrong:"
-			echo "Compilation failed: the code doesn't build"
-			echo "* Try:"
-			exit 1
-		fi
-		out="$PWD/build/run/spawnproof"
-		mkdir -p "$out"
-		if [ -f fail.txt ]; then status=failed; passed=0; failed=1; ok=false; else status=passed; passed=1; failed=0; ok=true; fi
-		cat > "$out/results.json" <<JSON
-		{"format":"spawnproof-results","status":"$status","counts":{"tests":1,"passed":$passed,"failed":$failed,"errors":0,"notRun":0,"checks":1,"failedChecks":$failed},
-		 "tests":[{"name":"rides","status":"$status","failedChecks":$failed,"checks":[{"name":"stays on","ok":$ok}]}]}
-		JSON
-		echo "$*" > "$out/args.txt"
-		printf '{"task":":runClientGameTest","results":"%s"}\\n' "$out/results.json" >> "$SPAWNPROOF_RESULTS_LOG"
-		[ "$status" = passed ]
-		""";
 
 	@BeforeEach
 	void setUp() throws Exception {
@@ -83,8 +59,7 @@ class WatchFunctionalTest {
 		work = temp.resolve("mod");
 		Files.createDirectories(work);
 		git(work, "init", "--quiet");
-		Files.writeString(work.resolve("gradlew"), GRADLEW);
-		Files.setPosixFilePermissions(work.resolve("gradlew"), PosixFilePermissions.fromString("rwxr-xr-x"));
+		StandInWrapper.in(work, WatchedBuild.class);
 		Files.writeString(work.resolve(".gitignore"), "build/\n");
 		git(work, "add", "-A");
 		git(work, "commit", "--quiet", "-m", "A mod");
@@ -95,8 +70,10 @@ class WatchFunctionalTest {
 	@AfterEach
 	void tearDown() throws Exception {
 		try {
-			cli(work, "stop", "--force");
+			System.setProperty("spawnproof.home", home.toString());
+			StoppedDaemon.in(home);
 		} finally {
+			System.clearProperty("spawnproof.home");
 			github.stop();
 		}
 	}
@@ -117,6 +94,9 @@ class WatchFunctionalTest {
 			assertTrue(github.comments(1).isEmpty(), "a pull request that passes gets no comment");
 			Path kept = home.resolve("state/watch/test/mod/results/pr-1/runClientGameTest");
 			assertTrue(Files.readString(kept.resolve("args.txt")).contains("-Pspawnproof.games=2"), "the watch's options reach the build");
+
+			// Left by a git that was killed at work, which on Windows is how a test is always stopped.
+			Files.writeString(home.resolve("state/watch/test/mod/checkout/.git/index.lock"), "");
 
 			// A new commit that fails: a comment says what, and the status links to it. Someone else's comment that starts like
 			// Spawnproof's is left alone.
@@ -243,6 +223,16 @@ class WatchFunctionalTest {
 			Map<String, Object> theirs = github.allComments(1).stream().filter(x -> !FakeGitHub.LOGIN.equals(Json.str(Json.obj(x, "user"), "login")))
 				.findFirst().orElseThrow();
 			assertEquals(GitHub.MARKER + "\nQuoting Spawnproof", Json.str(theirs, "body"), "someone else's comment is left as it was");
+
+			// Unwatched in the middle of a test, with its files open.
+			Files.writeString(hold, "");
+			String s = commit("Never mind", null, null);
+			pr(1, s, false);
+			awaitTesting(s);
+			cli(work, "unwatch");
+			assertFalse(Files.exists(home.resolve("state/watch/test/mod")), "the clone is moved aside once its test has stopped");
+			assertEquals("Not finished: Spawnproof stopped watching the repo", Json.str(awaitStatus(s, "error"), "description"));
+			await(() -> isEmpty(home.resolve("state/watch/.unwatched")), "the clone to be deleted");
 		} catch (AssertionError | Exception e) {
 			Path log = home.resolve("state/daemon.log");
 			System.out.println("---- daemon.log\n" + (Files.exists(log) ? Files.readString(log) : "(none)"));
@@ -303,8 +293,6 @@ class WatchFunctionalTest {
 		command.addAll(List.of(args));
 		ProcessBuilder pb = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true);
 		pb.environment().put("SPAWNPROOF_HOME", home.toString());
-		// The daemon this starts finds the stand-in git first, which waits while the home has a file named hold-git.
-		pb.environment().put("PATH", slowGit().getParent() + File.pathSeparator + System.getenv("PATH"));
 		Process p = pb.start();
 		p.getOutputStream().close();
 		String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -313,24 +301,6 @@ class WatchFunctionalTest {
 			fail("spawnproof " + String.join(" ", args) + " didn't finish");
 		}
 		return new String[] {Integer.toString(p.exitValue()), out};
-	}
-
-	/** A git that waits while the home has a file named hold-git, then is the real one: for stopping a test mid-fetch. */
-	private Path slowGit() throws IOException {
-		Path script = temp.resolve("bin/git");
-		if (Files.exists(script)) return script;
-		Path real = null;
-		for (String dir : System.getenv("PATH").split(File.pathSeparator)) {
-			if (!dir.isBlank() && Files.isExecutable(Path.of(dir, "git"))) {
-				real = Path.of(dir, "git");
-				break;
-			}
-		}
-		if (real == null) throw new IOException("no git on the PATH");
-		Files.createDirectories(script.getParent());
-		Files.writeString(script, "#!/bin/sh\nwhile [ -f \"$SPAWNPROOF_HOME/hold-git\" ]; do sleep 0.1; done\nexec \"" + real + "\" \"$@\"\n");
-		Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-xr-x"));
-		return script;
 	}
 
 	/** Sends the daemon one request straight down its socket, as any version of Spawnproof would, and returns its answer. */
@@ -558,6 +528,9 @@ class WatchFunctionalTest {
 			reply = tellDaemon(Map.of("type", "watch", "dir", temp.toString(), "args", List.of()));
 			assertTrue("error".equals(Json.str(reply, "type")) && Json.str(reply, "message").contains("isn't in a git checkout"), reply.toString());
 
+			// Stopped while the repo is still being cloned: nothing's left that looks like a clone, so the next test starts afresh.
+			stopWhileGitWaits(3);
+
 			// A test that's stuck is stopped: GitHub hears it wasn't finished, and the status links to the pull request.
 			Path hold = home.resolve("hold");
 			Files.writeString(hold, "");
@@ -569,21 +542,30 @@ class WatchFunctionalTest {
 			assertTrue(Json.str(reply, "message").contains("pull request #1"), reply.toString());
 			assertEquals("Not finished: stopped from the dashboard", Json.str(awaitStatus(a, "error"), "description"));
 
-			// Stopped while the commit is still being fetched (git waits, for this): it's stopped all the same, not "gone".
-			Path holdGit = home.resolve("hold-git");
-			Files.writeString(holdGit, "");
-			String b = commit("Get stuck sooner", null, null);
-			pr(2, b, false);
-			awaitTesting(b);
-			tellDaemon(Map.of("type", "stop-pr", "repo", "test/mod", "by", "the dashboard"));
-			assertEquals("Not finished: stopped from the dashboard", Json.str(awaitStatus(b, "error"), "description"));
-			Files.delete(holdGit);
+			// Stopped while the commit is still being fetched: it's stopped all the same, not "gone".
+			stopWhileGitWaits(2);
 			Files.delete(hold);
 			await(() -> "error".equals(Json.str(tellDaemonQuiet(Map.of("type", "stop-pr", "repo", "test/mod")), "type")), "the test to be gone");
 		} catch (AssertionError | Exception e) {
 			Path log = home.resolve("state/daemon.log");
 			System.out.println("---- daemon.log\n" + (Files.exists(log) ? Files.readString(log) : "(none)"));
 			throw e;
+		}
+	}
+
+	/** Opens a pull request whose commit git waits for, since the server it's asked for never answers, and stops its test. */
+	private void stopWhileGitWaits(long number) throws Exception {
+		try (ServerSocket silent = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))) {
+			silent.setSoTimeout(60_000);
+			github.cloneUrl = "http://127.0.0.1:" + silent.getLocalPort() + "/mod.git";
+			String sha = commit("Get stuck sooner", null, null);
+			pr(number, sha, false);
+			try (Socket asked = silent.accept()) {
+				tellDaemon(Map.of("type", "stop-pr", "repo", "test/mod", "by", "the dashboard"));
+				assertEquals("Not finished: stopped from the dashboard", Json.str(awaitStatus(sha, "error"), "description"));
+			}
+		} finally {
+			github.cloneUrl = bare.toString();
 		}
 	}
 

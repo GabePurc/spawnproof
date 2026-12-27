@@ -6,6 +6,7 @@ import io.github.gabepurc.spawnproof.daemon.DaemonConfig;
 import io.github.gabepurc.spawnproof.run.MergedResults;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,6 +42,8 @@ public final class Watcher {
 	private GitHub github;
 	/** Guarded by this, as is everything in each Repo but its watch and its look at GitHub. */
 	private final Map<String, Repo> repos = new LinkedHashMap<>();
+	/** Repos being unwatched whose folder isn't out of the way yet: watching one again waits for that. Guarded by this. */
+	private final Set<String> leaving = new HashSet<>();
 	private final Object wake = new Object();
 	private volatile boolean stopping;
 	private Thread poller;
@@ -189,6 +192,13 @@ public final class Watcher {
 	public Map<String, Object> watch(Watch w) throws IOException {
 		if (!Watch.validRepo(w.repo())) throw new IOException("'" + w.repo() + "' isn't a GitHub repo's name (owner/repo)");
 		synchronized (this) {
+			while (leaving.contains(w.repo())) {
+				try {
+					wait();
+				} catch (InterruptedException e) {
+					throw new InterruptedIOException("cancelled");
+				}
+			}
 			Repo r = repos.get(w.repo());
 			if (r != null) r.watch = w;
 			else add(w);
@@ -203,7 +213,6 @@ public final class Watcher {
 	public Map<String, Object> unwatch(String name) throws IOException {
 		Repo r;
 		List<Job> waiting;
-		Path doomed;
 		Thread worker;
 		synchronized (this) {
 			r = repos.remove(name);
@@ -213,27 +222,56 @@ public final class Watcher {
 			waiting = new ArrayList<>(r.line);
 			r.line.clear();
 			Watch.save(listFile, watches());
-			// Its folder goes out of the way at once, so watching the repo again starts afresh while this one is deleted.
-			doomed = putAway(r.dir);
+			leaving.add(name);
 			worker = r.worker;
 			notifyAll();
 		}
 		log.accept("unwatch " + name);
+		// Its folder goes out of the way first, so watching the repo again starts afresh while this one is deleted.
+		try {
+			deleteLater(putAway(r.dir, worker), worker);
+		} finally {
+			synchronized (this) {
+				leaving.remove(name);
+				notifyAll();
+			}
+		}
 		for (Job j : waiting) tell(r, j.sha(), "error", "Not tested: Spawnproof stopped watching the repo", null);
-		deleteLater(doomed, worker);
 		return Map.of("type", "ok", "repo", name);
 	}
 
-	/** Moves a folder in with the ones being deleted, returning where it went (or the folder itself, if it couldn't move). */
-	private Path putAway(Path dir) {
+	/**
+	 * Moves a repo's folder in with the ones being deleted, and returns where it went. Windows often won't have that: a test
+	 * in it may still be stopping, and Gradle, which stays around after a build, watches the build's folder in a way that lets
+	 * it be deleted but not moved. Then it's deleted where it is, there and then.
+	 */
+	private Path putAway(Path dir, Thread worker) {
 		if (!Files.exists(dir)) return null;
 		Path to = trash().resolve(dir.getParent().getFileName() + "-" + dir.getFileName() + "-" + System.nanoTime());
 		try {
 			Files.createDirectories(to.getParent());
 			return Files.move(dir, to, StandardCopyOption.ATOMIC_MOVE);
 		} catch (IOException | RuntimeException e) {
-			log.accept("couldn't move " + dir + " aside to delete it (" + e.getMessage() + "); deleting it where it is");
-			return dir;
+			if (!Dirs.isWindows()) log.accept("couldn't move " + dir + " aside to delete it (" + e.getMessage() + "); deleting it where it is");
+		}
+		try {
+			if (worker != null) worker.join(60_000);
+			long giveUp = System.currentTimeMillis() + PrTest.LET_GO_MS;
+			while (true) {
+				try {
+					MergedResults.deleteTree(dir);
+					return null;
+				} catch (IOException | RuntimeException e) {
+					if (System.currentTimeMillis() >= giveUp) {
+						log.accept("couldn't delete " + dir + ": " + e);
+						return null;
+					}
+					Thread.sleep(500);
+				}
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return null;
 		}
 	}
 

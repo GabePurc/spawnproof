@@ -1,21 +1,28 @@
 package io.github.gabepurc.spawnproof.run;
 
+import io.github.gabepurc.spawnproof.Dirs;
 import io.github.gabepurc.spawnproof.Json;
 
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.DosFileAttributeView;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Stream;
 
 /**
  * A test run's results, merged from its games' into the folder one game would have written them to, in the same format:
@@ -407,10 +414,72 @@ public final class MergedResults {
 		for (String sub : List.of("screenshots", "files", "parts")) deleteTree(out.resolve(sub));
 	}
 
+	/**
+	 * Deletes a folder and everything in it: as much as can be, then the first problem is thrown. On Windows that takes some
+	 * care. A read-only file, as git's are, can't be deleted until it isn't one. And a junction (a folder that stands for one
+	 * somewhere else) is deleted itself, never what's in the folder it stands for.
+	 */
 	public static void deleteTree(Path root) throws IOException {
-		if (!Files.exists(root)) return;
-		try (Stream<Path> walk = Files.walk(root)) {
-			for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
+		if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return;
+		IOException[] problem = new IOException[1];
+		Files.walkFileTree(root, new SimpleFileVisitor<>() {
+			@Override
+			public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
+				if (!attributes.isOther()) return FileVisitResult.CONTINUE;
+				try {
+					Files.delete(dir);
+					return FileVisitResult.SKIP_SUBTREE;
+				} catch (DirectoryNotEmptyException e) {
+					// Not a junction after all, but a real folder Windows keeps something special about (OneDrive's are).
+					return FileVisitResult.CONTINUE;
+				} catch (IOException e) {
+					keep(e);
+					return FileVisitResult.SKIP_SUBTREE;
+				}
+			}
+
+			@Override
+			public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+				try {
+					deleteFile(file);
+				} catch (IOException e) {
+					keep(e);
+				}
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFileFailed(Path file, IOException e) {
+				if (!(e instanceof NoSuchFileException)) keep(e);
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+				try {
+					if (e != null) keep(e);
+					Files.deleteIfExists(dir);
+				} catch (IOException notEmpty) {
+					keep(notEmpty);
+				}
+				return FileVisitResult.CONTINUE;
+			}
+
+			private void keep(IOException e) {
+				if (problem[0] == null) problem[0] = e;
+			}
+		});
+		if (problem[0] != null) throw problem[0];
+	}
+
+	private static void deleteFile(Path file) throws IOException {
+		try {
+			Files.deleteIfExists(file);
+		} catch (AccessDeniedException e) {
+			DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+			if (!Dirs.isWindows() || view == null || !view.readAttributes().isReadOnly()) throw e;
+			view.setReadOnly(false);
+			Files.deleteIfExists(file);
 		}
 	}
 

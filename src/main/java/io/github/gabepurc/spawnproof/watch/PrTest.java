@@ -1,5 +1,6 @@
 package io.github.gabepurc.spawnproof.watch;
 
+import io.github.gabepurc.spawnproof.Dirs;
 import io.github.gabepurc.spawnproof.Json;
 import io.github.gabepurc.spawnproof.Processes;
 import io.github.gabepurc.spawnproof.cli.TestCommand;
@@ -31,6 +32,11 @@ import java.util.stream.Stream;
 final class PrTest {
 	/** A build that runs longer than this is stopped. */
 	private static final long TIME_LIMIT_MS = 3 * 60 * 60_000L;
+	/**
+	 * How long Windows is given to let go of a file. One that's open can't be replaced there, and what a stopped build
+	 * started takes a moment to go.
+	 */
+	static final long LET_GO_MS = Dirs.isWindows() ? 30_000 : 0;
 	/** How many builds' consoles are kept. */
 	private static final int LOGS_KEPT = 30;
 
@@ -90,17 +96,25 @@ final class PrTest {
 		say(log, "Spawnproof tests " + watch.repo() + " pull request #" + pr + " at " + sha);
 
 		if (!Files.isDirectory(checkout.resolve(".git"))) {
+			// Cloned beside its place and moved there whole: a clone that's killed halfway leaves something that looks like one.
+			Path part = repoDir.resolve("checkout.part");
+			MergedResults.deleteTree(part);
 			MergedResults.deleteTree(checkout);
-			if (git(log, repoDir, "clone", "--quiet", "--no-checkout", cloneUrl, "checkout") != 0) {
+			if (git(log, repoDir, "clone", "--quiet", "--no-checkout", cloneUrl, part.getFileName().toString()) != 0) {
 				return stopped() ? null : Report.error("Couldn't clone " + watch.repo() + " (see " + Report.tilde(log.toString()) + ")");
 			}
+			moveClone(part, checkout);
 		}
+		deleteLeftLocks(checkout.resolve(".git"));
 		if (git(log, checkout, "fetch", "--quiet", "--force", "--no-tags", cloneUrl, "+refs/pull/" + pr + "/head:refs/spawnproof/pr/" + pr) != 0) {
 			return stopped() ? null : Report.error("Couldn't fetch the pull request's commits (see " + Report.tilde(log.toString()) + ")");
 		}
 		if (git(log, checkout, "cat-file", "-e", sha + "^{commit}") != 0) return null;
-		if (git(log, checkout, "checkout", "--quiet", "--force", "--detach", sha) != 0 || git(log, checkout, "clean", "-ffdq") != 0) {
-			return stopped() ? null : Report.error("Couldn't check out the commit (see " + Report.tilde(log.toString()) + ")");
+		long giveUp = System.currentTimeMillis() + LET_GO_MS;
+		while (git(log, checkout, "checkout", "--quiet", "--force", "--detach", sha) != 0 || git(log, checkout, "clean", "-ffdq") != 0) {
+			if (stopped()) return null;
+			if (System.currentTimeMillis() >= giveUp) return Report.error("Couldn't check out the commit (see " + Report.tilde(log.toString()) + ")");
+			Thread.sleep(2000);
 		}
 
 		Path dir = checkout.resolve(watch.path()).normalize();
@@ -122,7 +136,7 @@ final class PrTest {
 		Map<String, String> env = pb.environment();
 		env.put("SPAWNPROOF_LABEL", "PR #" + pr);
 		env.put("SPAWNPROOF_RESULTS_LOG", resultsLog.toString());
-		env.put("GIT_TERMINAL_PROMPT", "0");
+		neverAsk(env);
 		// The games are to queue, which a build that thinks it's on CI doesn't do.
 		env.remove("CI");
 		// Started at login, the daemon may have no JAVA_HOME for the wrapper to find a java with: it gets the daemon's.
@@ -164,13 +178,51 @@ final class PrTest {
 	private int git(Path log, Path dir, String... args) throws IOException, InterruptedException {
 		if (stopped()) return 1;
 		List<String> command = new ArrayList<>();
-		command.add("git");
+		// Tidying up is done before git returns, not left going in the background with its locks in the clone.
+		command.addAll(List.of("git", "-c", "gc.autoDetach=false"));
+		// Paths over 260 characters, which Windows has to be asked for: the clone's own place takes up a good part of that.
+		if (Dirs.isWindows()) command.addAll(List.of("-c", "core.longpaths=true"));
 		command.addAll(List.of(args));
 		say(log, "$ " + String.join(" ", command));
 		ProcessBuilder pb = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true)
 			.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
-		pb.environment().put("GIT_TERMINAL_PROMPT", "0");
+		neverAsk(pb.environment());
 		return runToEnd(pb);
+	}
+
+	/** Has git fail when it isn't signed in to where it's fetching from, rather than wait for an answer nobody's there to give. */
+	private static void neverAsk(Map<String, String> env) {
+		env.put("GIT_TERMINAL_PROMPT", "0");
+		// Git for Windows asks in windows of its own, too.
+		env.put("GCM_INTERACTIVE", "never");
+		if (Dirs.isWindows()) env.put("GIT_ASKPASS", "");
+	}
+
+	/**
+	 * Deletes the lock files of a git that was killed, which stop every git after it. (Stopping a process on Windows is
+	 * always a kill, and a power cut is one anywhere.) No other git works in the clone, so nobody's using them.
+	 */
+	private static void deleteLeftLocks(Path gitDir) throws IOException {
+		Path objects = gitDir.resolve("objects");
+		List<Path> locks;
+		try (Stream<Path> files = Files.find(gitDir, Integer.MAX_VALUE, (f, a) -> a.isRegularFile() && f.getFileName().toString().endsWith(".lock"))) {
+			locks = files.filter(f -> !f.startsWith(objects)).toList();
+		}
+		for (Path lock : locks) Files.deleteIfExists(lock);
+	}
+
+	/** Moves the finished clone to its place. On Windows a virus scanner looking through it can hold that up for a moment. */
+	private static void moveClone(Path from, Path to) throws IOException, InterruptedException {
+		long giveUp = System.currentTimeMillis() + LET_GO_MS;
+		while (true) {
+			try {
+				Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+				return;
+			} catch (IOException e) {
+				if (System.currentTimeMillis() >= giveUp) throw e;
+				Thread.sleep(200);
+			}
+		}
 	}
 
 	private int runToEnd(ProcessBuilder pb) throws IOException, InterruptedException {
