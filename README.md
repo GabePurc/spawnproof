@@ -63,6 +63,9 @@ Gradle build you run. Delete `~/.gradle/init.d/spawnproof.gradle` to stop. To up
 jar: it's copied under a name made from its contents, so running Gradle daemons load the new one, and the background
 service replaces itself once its games are done.
 
+On Windows `install` also adds that folder (`%USERPROFILE%\.local\bin`) to your `PATH`, so open a new terminal afterwards.
+The command works in PowerShell, cmd and Git Bash.
+
 From 0.5.0 on, adding `--dashboard` fetches [the dashboard app](#getting-the-app) for your machine too.
 
 Or a build can apply it itself, from the Gradle Plugin Portal, in `settings.gradle` (covers every project):

@@ -14,6 +14,7 @@ import io.github.gabepurc.spawnproof.watch.GitHub;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -57,7 +58,8 @@ public final class Main {
 		  unwatch [<owner/repo>] Stop watching (this folder's repo, or the one named)
 		  pr <number>            Test a pull request of this folder's repo now: one from a fork, or one to run again
 		  install [--init-script] [--service] [--dashboard]
-		                         Put `spawnproof` in ~/.local/bin; --init-script also queues every Gradle build's games;
+		                         Put `spawnproof` in ~/.local/bin (on Windows, on your PATH too);
+		                         --init-script also queues every Gradle build's games;
 		                         --service starts the daemon when you log in (systemd), for watched repos; --dashboard
 		                         fetches the dashboard app for this machine from this version's release
 		  dashboard              Open the dashboard app: projects, live games, past results with screenshots
@@ -287,11 +289,27 @@ public final class Main {
 		try (var others = Files.list(jar.getParent())) {
 			for (Path old : (Iterable<Path>) others::iterator) {
 				String name = old.getFileName().toString();
-				if (name.startsWith("spawnproof-") && name.endsWith(".jar") && !old.equals(jar)) Files.deleteIfExists(old);
+				if (name.startsWith("spawnproof-") && name.endsWith(".jar") && !old.equals(jar)) {
+					try {
+						Files.deleteIfExists(old);
+					} catch (FileSystemException inUse) {
+						// Windows keeps a file that a running program has open (the daemon, a Gradle). The next install clears it away.
+					}
+				}
 			}
 		}
 		if (Dirs.isWindows()) {
-			out.println("On Windows, run it as: java -jar " + jar + " <command>");
+			Path bin = Path.of(System.getProperty("user.home"), ".local", "bin");
+			WindowsInstall.writeCommand(bin, jar);
+			out.println("Installed " + bin.resolve("spawnproof.cmd"));
+			if (!WindowsInstall.onPath(bin, System.getenv("PATH"))) {
+				try {
+					WindowsInstall.addToPath(bin, WindowsInstall.ENVIRONMENT);
+					out.println("(" + bin + " is on your PATH now. Terminals opened from here on find the command.)");
+				} catch (IOException e) {
+					out.println("(" + bin + " isn't on your PATH yet, and couldn't be added: " + e.getMessage() + ")");
+				}
+			}
 		} else {
 			Path bin = Path.of(System.getProperty("user.home"), ".local", "bin", "spawnproof");
 			Files.createDirectories(bin.getParent());
